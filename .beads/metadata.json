@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "leafpdf",
+  "project_id": "224806b4-3ab3-4372-9729-9f2850503092"
+}
