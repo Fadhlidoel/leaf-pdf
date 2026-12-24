@@ -1,0 +1,197 @@
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { Search } from 'lucide-react';
+
+export interface CommandItem {
+  id: string;
+  label: string;
+  group: string;
+  keywords?: string[];
+  shortcut?: string[];
+  icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+  disabled?: boolean;
+  onSelect: () => void;
+}
+
+interface CommandPaletteProps {
+  isOpen: boolean;
+  commands: CommandItem[];
+  onClose: () => void;
+}
+
+export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProps) {
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  const filteredCommands = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const enabled = commands.filter((cmd) => !cmd.disabled);
+    if (!q) return enabled;
+
+    return enabled.filter((cmd) => {
+      if (cmd.label.toLowerCase().includes(q)) return true;
+      if (cmd.group.toLowerCase().includes(q)) return true;
+      return cmd.keywords?.some((kw) => kw.toLowerCase().includes(q)) ?? false;
+    });
+  }, [commands, query]);
+
+  const clampedActiveIndex =
+    filteredCommands.length === 0 ? -1 : Math.min(activeIndex, filteredCommands.length - 1);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    inputRef.current?.focus();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || clampedActiveIndex < 0) return;
+    const container = listRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector<HTMLElement>(
+      `[data-command-index="${clampedActiveIndex}"]`,
+    );
+    activeEl?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, clampedActiveIndex]);
+
+  if (!isOpen) {
+    return null;
+  }
+
+  function handleExecute(command: CommandItem) {
+    onClose();
+    command.onSelect();
+  }
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+
+    if (filteredCommands.length === 0) return;
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % filteredCommands.length);
+      return;
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length);
+      return;
+    }
+
+    if (event.key === 'Enter' && clampedActiveIndex >= 0) {
+      event.preventDefault();
+      handleExecute(filteredCommands[clampedActiveIndex]);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[12vh]"
+      onClick={onClose}
+      onKeyDown={handleKeyDown}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command Palette"
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+      >
+        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+          <label htmlFor="command-palette-input" className="sr-only">
+            Cari perintah
+          </label>
+          <input
+            ref={inputRef}
+            id="command-palette-input"
+            type="text"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActiveIndex(0);
+            }}
+            placeholder="Ketik perintah atau aksi..."
+            className="w-full bg-transparent text-sm text-text placeholder:text-text-secondary focus:outline-none"
+          />
+          <kbd className="hidden rounded border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary sm:inline">
+            Esc
+          </kbd>
+        </div>
+
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label="Daftar perintah"
+          className="max-h-80 overflow-y-auto p-2"
+        >
+          {filteredCommands.length === 0 ? (
+            <p className="px-3 py-8 text-center text-xs text-text-secondary">
+              Tidak ada perintah yang cocok dengan &ldquo;{query}&rdquo;.
+            </p>
+          ) : (
+            filteredCommands.map((cmd, index) => {
+              const Icon = cmd.icon;
+              const isSelected = index === clampedActiveIndex;
+              return (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  data-command-index={index}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => handleExecute(cmd)}
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors ${
+                    isSelected
+                      ? 'bg-surface-elevated text-text'
+                      : 'text-text-secondary hover:bg-surface-elevated/60 hover:text-text'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-3">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        isSelected ? 'text-accent' : 'text-text-secondary'
+                      }`}
+                      aria-hidden={true}
+                    />
+                    <span className="truncate text-sm font-medium">{cmd.label}</span>
+                  </span>
+
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <span className="hidden text-[11px] text-text-secondary sm:inline">
+                      {cmd.group}
+                    </span>
+                    {cmd.shortcut && (
+                      <span className="flex items-center gap-1">
+                        {cmd.shortcut.map((key) => (
+                          <kbd
+                            key={key}
+                            className="rounded border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary"
+                          >
+                            {key}
+                          </kbd>
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border bg-base/60 px-4 py-2 text-[11px] text-text-secondary">
+          <span>Gunakan panah atas/bawah dan Enter</span>
+          <span className="font-mono-tabular">{filteredCommands.length} aksi</span>
+        </div>
+      </div>
+    </div>
+  );
+}
