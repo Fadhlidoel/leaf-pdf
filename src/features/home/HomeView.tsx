@@ -3,26 +3,44 @@ import {
   AlertCircle,
   ArrowLeftRight,
   FileOutput,
-  FilePlus2,
   FileText,
   FolderOpen,
   ImagePlus,
   Layers,
   Loader2,
-  Lock,
+  Menu,
   Minimize2,
+  PenTool,
   ScanLine,
   Scissors,
+  Search,
   X,
 } from 'lucide-react';
 import { Button, CommandPalette, type CommandItem } from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
 import { inspectPdfBytes, validatePdfFile } from '../../services/pdf';
+import {
+  clearRecentFiles,
+  getRecentFileData,
+  listRecentFiles,
+  removeRecentFile,
+  type RecentFileEntry,
+} from '../../services/recentFiles';
+import type { AppSettings } from '../../services/settings';
 import type { ConvertDirection } from '../convert';
+import { HomeSidebar, type HomeNavSection } from './HomeSidebar.tsx';
+import { RecentFilesTable } from './RecentFilesTable.tsx';
+import { SettingsSection } from './SettingsSection.tsx';
 import type { OpenedPdfDocument } from './types.ts';
 
+export type ViewerLaunchMode = 'view' | 'edit';
+
 interface HomeViewProps {
-  onOpenDocument: (doc: OpenedPdfDocument) => void;
+  settings: AppSettings;
+  openTabsCount?: number;
+  onReturnToWorkspace?: () => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onOpenDocument: (doc: OpenedPdfDocument, mode?: ViewerLaunchMode) => void;
   onOpenMerge: () => void;
   onOpenSplit: () => void;
   onOpenConvert: (direction?: ConvertDirection) => void;
@@ -33,87 +51,133 @@ type OpenState =
   | { status: 'loading'; fileName: string }
   | { status: 'error'; message: string };
 
-interface ToolItem {
-  id: string;
+interface ToolCardItem {
+  id: 'edit' | 'view' | 'compress' | 'convert' | 'scan' | 'merge-split';
   label: string;
   description: string;
-  accentClass: string;
   icon: typeof FileText;
   available: boolean;
 }
 
-const TOOLS: ToolItem[] = [
+const HOME_TOOLS: ToolCardItem[] = [
+  {
+    id: 'edit',
+    label: 'Edit PDF',
+    description: 'Tambah teks, gambar, sorot, dan atur halaman.',
+    icon: PenTool,
+    available: true,
+  },
   {
     id: 'view',
     label: 'Lihat PDF',
-    description: 'Buka dan baca dokumen lokal.',
-    accentClass: 'bg-accent',
+    description: 'Buka dan baca dokumen PDF lokal.',
     icon: FileText,
     available: true,
   },
   {
-    id: 'merge',
-    label: 'Gabung PDF',
-    description: 'Satukan beberapa file berurutan.',
-    accentClass: 'bg-info',
-    icon: Layers,
-    available: true,
-  },
-  {
-    id: 'split',
-    label: 'Pisah PDF',
-    description: 'Ambil atau pisahkan halaman tertentu.',
-    accentClass: 'bg-info',
-    icon: Scissors,
-    available: true,
-  },
-  {
-    id: 'convert',
-    label: 'Gambar ↔ PDF',
-    description: 'Konversi gambar ke PDF atau PDF ke PNG/JPG.',
-    accentClass: 'bg-accent',
-    icon: ArrowLeftRight,
-    available: true,
-  },
-  {
+    // TODO: implementasi Kompres PDF lokal
     id: 'compress',
     label: 'Kompres PDF',
-    description: 'Kecilkan ukuran file untuk berbagi.',
-    accentClass: 'bg-text-secondary',
+    description: 'Kecilkan ukuran file PDF.',
     icon: Minimize2,
     available: false,
   },
   {
+    id: 'convert',
+    label: 'Konversi',
+    description: 'Ubah gambar ke PDF atau PDF ke PNG/JPG.',
+    icon: ArrowLeftRight,
+    available: true,
+  },
+  {
+    // TODO: implementasi Scan dokumen ke PDF
     id: 'scan',
-    label: 'Pindai Dokumen',
+    label: 'Scan',
     description: 'Ubah foto dokumen menjadi PDF.',
-    accentClass: 'bg-text-secondary',
     icon: ScanLine,
     available: false,
   },
   {
-    id: 'protect',
-    label: 'Kunci PDF',
-    description: 'Lindungi dokumen dengan kata sandi.',
-    accentClass: 'bg-lavender',
-    icon: Lock,
-    available: false,
+    id: 'merge-split',
+    label: 'Gabung & Pisah',
+    description: 'Satukan beberapa PDF atau ekstrak halaman.',
+    icon: Layers,
+    available: true,
   },
 ];
 
+const SECTION_TITLES: Record<HomeNavSection, string> = {
+  home: 'Beranda',
+  recent: 'Terbaru',
+  settings: 'Pengaturan',
+};
+
 export function HomeView({
+  settings,
+  openTabsCount = 0,
+  onReturnToWorkspace,
+  onUpdateSettings,
   onOpenDocument,
   onOpenMerge,
   onOpenSplit,
   onOpenConvert,
 }: HomeViewProps) {
+  const [activeSection, setActiveSection] = useState<HomeNavSection>('home');
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [openState, setOpenState] = useState<OpenState>({ status: 'idle' });
   const [isDragActive, setIsDragActive] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const dragDepthRef = useRef(0);
 
+  // Recent files state (loading, populated/empty, error, per-row error)
+  const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
+  const [isLoadingRecent, setIsLoadingRecent] = useState(true);
+  const [recentLoadError, setRecentLoadError] = useState<string | null>(null);
+  const [openingRecentId, setOpeningRecentId] = useState<string | null>(null);
+  const [failedRecentErrors, setFailedRecentErrors] = useState<Record<string, string>>({});
+  const [recentSearchQuery, setRecentSearchQuery] = useState('');
+
+  const [recentReloadToken, setRecentReloadToken] = useState(0);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function loadRecent() {
+      try {
+        const items = await listRecentFiles();
+        if (!isCancelled) {
+          setRecentFiles(items);
+          setRecentLoadError(null);
+        }
+      } catch (error) {
+        if (!isCancelled) {
+          setRecentLoadError(
+            error instanceof Error
+              ? error.message
+              : 'Tidak dapat membaca daftar riwayat lokal dari browser.',
+          );
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoadingRecent(false);
+        }
+      }
+    }
+
+    void loadRecent();
+    return () => {
+      isCancelled = true;
+    };
+  }, [recentReloadToken]);
+
+  const handleRetryRecentFiles = useCallback(() => {
+    setIsLoadingRecent(true);
+    setRecentLoadError(null);
+    setRecentReloadToken((token) => token + 1);
+  }, []);
+
   const processFile = useCallback(
-    async (file: OpenedFile) => {
+    async (file: OpenedFile, launchMode: ViewerLaunchMode = 'view') => {
       setOpenState({ status: 'loading', fileName: file.name });
 
       const validation = validatePdfFile(file);
@@ -125,13 +189,16 @@ export function HomeView({
       try {
         const info = await inspectPdfBytes(file.data);
         setOpenState({ status: 'idle' });
-        onOpenDocument({
-          name: file.name,
-          size: file.size,
-          numPages: info.numPages,
-          title: info.title,
-          data: file.data,
-        });
+        onOpenDocument(
+          {
+            name: file.name,
+            size: file.size,
+            numPages: info.numPages,
+            title: info.title,
+            data: file.data,
+          },
+          launchMode,
+        );
       } catch {
         setOpenState({
           status: 'error',
@@ -142,23 +209,101 @@ export function HomeView({
     [onOpenDocument],
   );
 
-  const handlePickFile = useCallback(async () => {
-    if (openState.status === 'loading') return;
-    try {
-      const files = await fileService.openFiles({
-        multiple: false,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+  const handlePickFile = useCallback(
+    async (launchMode: ViewerLaunchMode = 'view') => {
+      if (openState.status === 'loading') return;
+      try {
+        const files = await fileService.openFiles({
+          multiple: false,
+          filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        });
+        const file = files[0];
+        if (!file) return;
+        await processFile(file, launchMode);
+      } catch {
+        setOpenState({
+          status: 'error',
+          message: 'Gagal membuka pemilih file perangkat. Silakan coba lagi.',
+        });
+      }
+    },
+    [openState.status, processFile],
+  );
+
+  const handleOpenRecentEntry = useCallback(
+    async (entry: RecentFileEntry) => {
+      if (openingRecentId) return;
+      setOpeningRecentId(entry.id);
+      setFailedRecentErrors((prev) => {
+        if (!prev[entry.id]) return prev;
+        const next = { ...prev };
+        delete next[entry.id];
+        return next;
       });
-      const file = files[0];
-      if (!file) return;
-      await processFile(file);
+
+      try {
+        const data = await getRecentFileData(entry.id);
+        if (!data) {
+          setFailedRecentErrors((prev) => ({
+            ...prev,
+            [entry.id]: 'File hilang atau salinan lokal tidak tersedia.',
+          }));
+          return;
+        }
+
+        const info = await inspectPdfBytes(data);
+        onOpenDocument(
+          {
+            name: entry.name,
+            size: data.byteLength,
+            numPages: info.numPages,
+            title: info.title,
+            data,
+          },
+          'view',
+        );
+      } catch {
+        setFailedRecentErrors((prev) => ({
+          ...prev,
+          [entry.id]: 'File tidak terbaca atau rusak.',
+        }));
+      } finally {
+        setOpeningRecentId(null);
+      }
+    },
+    [onOpenDocument, openingRecentId],
+  );
+
+  const handleRemoveRecentEntry = useCallback(async (id: string) => {
+    try {
+      await removeRecentFile(id);
+      setRecentFiles((prev) => prev.filter((item) => item.id !== id));
+      setFailedRecentErrors((prev) => {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
     } catch {
       setOpenState({
         status: 'error',
-        message: 'Gagal membuka pemilih file perangkat. Silakan coba lagi.',
+        message: 'Gagal menghapus item dari riwayat lokal. Coba lagi.',
       });
     }
-  }, [openState.status, processFile]);
+  }, []);
+
+  const handleClearHistory = useCallback(async () => {
+    try {
+      await clearRecentFiles();
+      setRecentFiles([]);
+      setFailedRecentErrors({});
+    } catch {
+      setOpenState({
+        status: 'error',
+        message: 'Gagal menghapus riwayat file lokal. Coba lagi.',
+      });
+    }
+  }, []);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -171,7 +316,7 @@ export function HomeView({
         setIsPaletteOpen((open) => !open);
       } else if (lowerKey === 'o') {
         event.preventDefault();
-        void handlePickFile();
+        void handlePickFile('view');
       }
     }
 
@@ -189,7 +334,17 @@ export function HomeView({
         shortcut: ['Ctrl', 'O'],
         icon: FolderOpen,
         onSelect: () => {
-          void handlePickFile();
+          void handlePickFile('view');
+        },
+      },
+      {
+        id: 'home-edit-pdf',
+        label: 'Edit file PDF',
+        group: 'Dokumen',
+        keywords: ['edit', 'anotasi', 'teks', 'gambar', 'sorot'],
+        icon: PenTool,
+        onSelect: () => {
+          void handlePickFile('edit');
         },
       },
       {
@@ -236,7 +391,7 @@ export function HomeView({
     [handlePickFile, onOpenConvert, onOpenMerge, onOpenSplit],
   );
 
-  function handleDragEnter(event: DragEvent<HTMLElement>) {
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
     dragDepthRef.current += 1;
@@ -245,7 +400,7 @@ export function HomeView({
     }
   }
 
-  function handleDragOver(event: DragEvent<HTMLElement>) {
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
     if (event.dataTransfer) {
@@ -256,7 +411,7 @@ export function HomeView({
     }
   }
 
-  function handleDragLeave(event: DragEvent<HTMLElement>) {
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
@@ -265,7 +420,7 @@ export function HomeView({
     }
   }
 
-  async function handleDrop(event: DragEvent<HTMLElement>) {
+  async function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     event.stopPropagation();
     dragDepthRef.current = 0;
@@ -279,12 +434,15 @@ export function HomeView({
     const rawFile = droppedFiles[0];
     try {
       const buffer = await rawFile.arrayBuffer();
-      await processFile({
-        name: rawFile.name,
-        size: rawFile.size,
-        type: rawFile.type || 'application/octet-stream',
-        data: new Uint8Array(buffer),
-      });
+      await processFile(
+        {
+          name: rawFile.name,
+          size: rawFile.size,
+          type: rawFile.type || 'application/octet-stream',
+          data: new Uint8Array(buffer),
+        },
+        'view',
+      );
     } catch {
       setOpenState({
         status: 'error',
@@ -293,200 +451,303 @@ export function HomeView({
     }
   }
 
+  function handleToolClick(toolId: ToolCardItem['id']) {
+    switch (toolId) {
+      case 'edit':
+        void handlePickFile('edit');
+        break;
+      case 'view':
+        void handlePickFile('view');
+        break;
+      case 'convert':
+        onOpenConvert('image-to-pdf');
+        break;
+      case 'merge-split':
+        onOpenMerge();
+        break;
+      case 'compress':
+      case 'scan':
+        break;
+    }
+  }
+
   const isLoading = openState.status === 'loading';
+  const topTenRecent = useMemo(() => recentFiles.slice(0, 10), [recentFiles]);
+  const filteredRecentFiles = useMemo(() => {
+    const q = recentSearchQuery.trim().toLowerCase();
+    if (!q) return recentFiles;
+    return recentFiles.filter((item) => item.name.toLowerCase().includes(q));
+  }, [recentFiles, recentSearchQuery]);
 
   return (
-    <div className="min-h-screen bg-base text-text">
-      <div className="mx-auto flex min-h-screen w-full max-w-4xl flex-col px-5 py-8 sm:px-8 sm:py-12">
-        <header className="flex items-center justify-between pb-10 sm:pb-14">
-          <div className="flex items-center gap-2.5">
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              aria-hidden="true"
-              className="shrink-0 text-accent"
-            >
-              <path
-                d="M7 3.5h6.5L19 9v10.5a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 6 19.5V5A1.5 1.5 0 0 1 7.5 3.5Z"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M13 3.5V9h5.5"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span className="text-base font-semibold tracking-tight text-text">Leaf PDF</span>
+    <div
+      className="relative flex min-h-screen bg-base text-text"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {/* Full-window drop feedback overlay */}
+      {isDragActive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-base/85 p-6"
+        >
+          <div className="rounded-lg border-2 border-dashed border-accent bg-surface-elevated px-8 py-6 text-center shadow-floating">
+            <p className="text-base font-semibold text-text">Lepaskan file PDF untuk membuka</p>
+            <p className="mt-1 text-xs text-text-secondary">
+              Dokumen dibuka secara lokal di perangkat kamu.
+            </p>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-text-secondary sm:inline">Pemrosesan lokal</span>
+        </div>
+      )}
+
+      <HomeSidebar
+        activeSection={activeSection}
+        recentCount={recentFiles.length}
+        openTabsCount={openTabsCount}
+        isMobileOpen={isMobileSidebarOpen}
+        onSelectSection={setActiveSection}
+        onReturnToWorkspace={onReturnToWorkspace}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Header */}
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsMobileSidebarOpen(true)}
+              aria-expanded={isMobileSidebarOpen}
+              aria-controls="home-sidebar-drawer"
+              aria-label="Buka menu navigasi"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text lg:hidden"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <h1 className="truncate text-xl font-semibold tracking-tight text-text">
+              {SECTION_TITLES[activeSection]}
+            </h1>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setIsPaletteOpen(true)}
               aria-label="Buka Command Palette"
               title="Command Palette (Ctrl+K)"
-              className="inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text"
+              className="hidden min-h-[36px] items-center gap-2 rounded-md border border-border bg-base px-2.5 text-[13px] text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text sm:inline-flex"
             >
               <span>Perintah</span>
-              <kbd className="rounded border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary">
+              <kbd className="rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono-tabular text-xs text-text-secondary">
                 Ctrl K
               </kbd>
             </button>
+
+            <Button
+              variant="primary"
+              onClick={() => void handlePickFile('view')}
+              disabled={isLoading}
+              className="min-h-[36px] px-3.5 text-[13px] sm:min-h-[36px]"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Membuka...</span>
+                </>
+              ) : (
+                <>
+                  <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                  <span>Buka PDF</span>
+                </>
+              )}
+            </Button>
           </div>
         </header>
 
-        <main className="flex flex-1 flex-col justify-center space-y-6">
-          {/* Interactive PDF Dropzone */}
-          <section
-            aria-label="Area unggah PDF"
-            onDragEnter={handleDragEnter}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            className={`rounded-2xl border transition-colors ${
-              isDragActive
-                ? 'border-accent bg-accent/[0.06]'
-                : 'border-dashed border-border bg-surface'
-            } px-6 py-12 text-center sm:px-10 sm:py-16`}
-          >
-            <div className="mx-auto flex max-w-md flex-col items-center space-y-5">
-              <div
-                className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors ${
-                  isDragActive ? 'bg-accent/15 text-accent' : 'bg-surface-elevated text-text-secondary'
-                }`}
-                aria-hidden="true"
+        {/* Main Workspace Content */}
+        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8">
+          {/* Open status banners */}
+          {openState.status === 'loading' && (
+            <div
+              role="status"
+              className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-text-secondary"
+            >
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" aria-hidden="true" />
+              <span>
+                Memvalidasi <span className="font-mono-tabular text-text">{openState.fileName}</span>
+                ...
+              </span>
+            </div>
+          )}
+
+          {openState.status === 'error' && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-sm text-error"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="flex-1">{openState.message}</span>
+              <button
+                type="button"
+                onClick={() => setOpenState({ status: 'idle' })}
+                aria-label="Tutup pesan kesalahan"
+                className="-mr-1 -mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-error hover:bg-error/15"
               >
-                {isLoading ? (
-                  <Loader2 className="h-5 w-5 animate-spin text-accent" />
-                ) : (
-                  <FilePlus2 className="h-5 w-5" />
-                )}
-              </div>
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
-              <div className="space-y-2">
-                <h1 className="text-2xl font-semibold tracking-tight text-text sm:text-3xl">
-                  {isDragActive ? 'Lepaskan file untuk membuka' : 'Buka dokumen PDF'}
-                </h1>
-                <p className="text-sm leading-relaxed text-text-secondary">
-                  {isDragActive
-                    ? 'Lepaskan dokumen PDF Anda di sini.'
-                    : 'Tarik file PDF ke area ini atau pilih dari perangkat. Dokumen tidak diunggah ke server.'}
-                </p>
-              </div>
-
-              <div className="pt-1">
-                <Button onClick={handlePickFile} disabled={isLoading}>
-                  {isLoading ? 'Memeriksa file...' : 'Pilih file PDF'}
-                </Button>
-              </div>
-
-              {openState.status === 'loading' && (
-                <p role="status" className="text-xs text-text-secondary">
-                  Memvalidasi <span className="font-mono-tabular text-text">{openState.fileName}</span>
-                </p>
-              )}
-
-              {openState.status === 'error' && (
-                <div
-                  role="alert"
-                  className="flex w-full items-start gap-2.5 rounded-xl border border-error/40 bg-error/10 px-4 py-3 text-left text-xs leading-relaxed text-error"
-                >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{openState.message}</span>
-                  <button
-                    type="button"
-                    onClick={() => setOpenState({ status: 'idle' })}
-                    aria-label="Tutup pesan kesalahan"
-                    className="-mr-1 -mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/15"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+          {/* Beranda view: 6 equal tool cards (3x2) + 10 recent files */}
+          {activeSection === 'home' && (
+            <>
+              <section aria-labelledby="tools-heading" className="space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h2 id="tools-heading" className="text-base font-semibold text-text">
+                    Alat
+                  </h2>
+                  <span className="hidden text-xs text-text-secondary sm:inline">
+                    Tarik file PDF ke mana saja di jendela ini untuk membuka
+                  </span>
                 </div>
-              )}
-            </div>
-          </section>
 
-          {/* Hairline-divided Bento tool index */}
-          <section aria-labelledby="tools-heading" className="space-y-3">
-            <div className="flex items-baseline justify-between px-1">
-              <h2 id="tools-heading" className="text-xs font-medium text-text-secondary">
-                Alat PDF
-              </h2>
-            </div>
-
-            <div className="overflow-hidden rounded-2xl border border-border bg-border">
-              <div className="grid grid-cols-1 gap-px sm:grid-cols-2 lg:grid-cols-3">
-                {TOOLS.map((tool) => {
-                  const Icon = tool.icon;
-                  return (
-                    <button
-                      key={tool.id}
-                      type="button"
-                      disabled={!tool.available || isLoading}
-                      onClick={
-                        tool.available
-                          ? tool.id === 'merge'
-                            ? onOpenMerge
-                            : tool.id === 'split'
-                              ? onOpenSplit
-                              : tool.id === 'convert'
-                                ? () => onOpenConvert('image-to-pdf')
-                                : handlePickFile
-                          : undefined
-                      }
-                      className={`group flex min-h-[104px] flex-col justify-between bg-surface p-5 text-left transition-colors ${
-                        tool.available
-                          ? 'hover:bg-surface-elevated focus-visible:relative focus-visible:z-10'
-                          : 'opacity-80'
-                      }`}
-                    >
-                      <div className="flex w-full items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${tool.accentClass}`}
-                            aria-hidden="true"
-                          />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {HOME_TOOLS.map((tool) => {
+                    const Icon = tool.icon;
+                    return (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        disabled={!tool.available || isLoading}
+                        onClick={tool.available ? () => handleToolClick(tool.id) : undefined}
+                        className={`group flex min-h-[100px] flex-col justify-between rounded-lg border border-border bg-surface p-4 text-left transition-colors duration-150 ${
+                          tool.available
+                            ? 'hover:bg-surface-elevated active:bg-base'
+                            : 'opacity-70'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
                           <Icon
-                            className={`h-4 w-4 shrink-0 ${
-                              tool.available ? 'text-text' : 'text-text-secondary'
+                            className={`h-5 w-5 shrink-0 transition-colors duration-150 ${
+                              tool.available
+                                ? 'text-text-secondary group-hover:text-text'
+                                : 'text-text-secondary'
                             }`}
                             aria-hidden="true"
                           />
+                          {!tool.available && (
+                            <span className="rounded-md border border-border bg-base px-1.5 py-0.5 text-xs text-text-secondary">
+                              Segera
+                            </span>
+                          )}
                         </div>
-                        {!tool.available && (
-                          <span className="text-[11px] text-text-secondary">Segera</span>
-                        )}
-                      </div>
 
-                      <div className="mt-4 space-y-1">
-                        <span
-                          className={`block text-sm font-medium ${
-                            tool.available ? 'text-text' : 'text-text-secondary'
-                          }`}
-                        >
-                          {tool.label}
-                        </span>
-                        <span className="block text-xs text-text-secondary">
-                          {tool.description}
-                        </span>
-                      </div>
+                        <div className="mt-3 space-y-1">
+                          <span
+                            className={`block text-sm font-medium ${
+                              tool.available ? 'text-text' : 'text-text-secondary'
+                            }`}
+                          >
+                            {tool.label}
+                          </span>
+                          <span className="block truncate text-xs text-text-secondary">
+                            {tool.description}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <RecentFilesTable
+                title="File terakhir"
+                entries={topTenRecent}
+                isLoading={isLoadingRecent}
+                loadError={recentLoadError}
+                openingFileId={openingRecentId}
+                failedFileErrors={failedRecentErrors}
+                onRetryLoad={handleRetryRecentFiles}
+                onOpenEntry={(entry) => void handleOpenRecentEntry(entry)}
+                onRemoveEntry={(id) => void handleRemoveRecentEntry(id)}
+                onClearAll={() => void handleClearHistory()}
+              />
+            </>
+          )}
+
+          {/* Terbaru view: searchable full history */}
+          {activeSection === 'recent' && (
+            <div className="space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative flex-1 sm:max-w-sm">
+                  <Search
+                    className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-text-secondary"
+                    aria-hidden="true"
+                  />
+                  <label htmlFor="recent-search-input" className="sr-only">
+                    Cari file terakhir
+                  </label>
+                  <input
+                    id="recent-search-input"
+                    type="text"
+                    value={recentSearchQuery}
+                    onChange={(event) => setRecentSearchQuery(event.target.value)}
+                    placeholder="Cari nama file..."
+                    className="min-h-[40px] w-full rounded-md border border-border bg-surface py-2 pr-8 pl-9 text-sm text-text placeholder:text-text-secondary focus:border-accent"
+                  />
+                  {recentSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setRecentSearchQuery('')}
+                      aria-label="Bersihkan pencarian"
+                      className="absolute top-1/2 right-1.5 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-text-secondary hover:bg-surface-elevated hover:text-text"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        </main>
+                  )}
+                </div>
 
-        <footer className="flex items-center justify-between pt-10 text-xs text-text-secondary">
-          <span>Bekerja sepenuhnya di perangkat Anda.</span>
-          <span className="font-mono-tabular">v0.1.0</span>
-        </footer>
+                <span className="font-mono-tabular text-xs text-text-secondary">
+                  {filteredRecentFiles.length} dari {recentFiles.length} file
+                </span>
+              </div>
+
+              <RecentFilesTable
+                title="Semua file terakhir"
+                entries={filteredRecentFiles}
+                isLoading={isLoadingRecent}
+                loadError={recentLoadError}
+                openingFileId={openingRecentId}
+                failedFileErrors={failedRecentErrors}
+                emptyMessage={
+                  recentSearchQuery.trim()
+                    ? `Tidak ada file yang cocok dengan "${recentSearchQuery.trim()}".`
+                    : 'Belum ada file. File yang kamu buka akan muncul di sini.'
+                }
+                emptyActionLabel={recentSearchQuery.trim() ? 'Reset pencarian' : undefined}
+                onEmptyAction={
+                  recentSearchQuery.trim() ? () => setRecentSearchQuery('') : undefined
+                }
+                onRetryLoad={handleRetryRecentFiles}
+                onOpenEntry={(entry) => void handleOpenRecentEntry(entry)}
+                onRemoveEntry={(id) => void handleRemoveRecentEntry(id)}
+                onClearAll={() => void handleClearHistory()}
+              />
+            </div>
+          )}
+
+          {/* Pengaturan view */}
+          {activeSection === 'settings' && (
+            <SettingsSection
+              settings={settings}
+              recentCount={recentFiles.length}
+              onUpdateSettings={onUpdateSettings}
+              onClearHistory={() => void handleClearHistory()}
+            />
+          )}
+        </main>
       </div>
 
       {isPaletteOpen && (

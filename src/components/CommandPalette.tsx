@@ -23,6 +23,7 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const filteredCommands = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -41,7 +42,17 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();
+
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, [isOpen]);
 
   useEffect(() => {
@@ -101,7 +112,7 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
         aria-modal="true"
         aria-label="Command Palette"
         onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+        className="w-full max-w-lg overflow-hidden rounded-lg border border-border bg-surface-elevated shadow-floating"
       >
         <div className="flex items-center gap-3 border-b border-border px-4 py-3">
           <Search className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
@@ -118,9 +129,9 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
               setActiveIndex(0);
             }}
             placeholder="Ketik perintah atau aksi..."
-            className="w-full bg-transparent text-sm text-text placeholder:text-text-secondary focus:outline-none"
+            className="w-full rounded-md bg-transparent px-1.5 py-0.5 text-sm text-text placeholder:text-text-secondary"
           />
-          <kbd className="hidden rounded border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary sm:inline">
+          <kbd className="hidden rounded-md border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-xs text-text-secondary sm:inline">
             Esc
           </kbd>
         </div>
@@ -148,10 +159,10 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
                   data-command-index={index}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => handleExecute(cmd)}
-                  className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors ${
+                  className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left transition-colors duration-150 ${
                     isSelected
-                      ? 'bg-surface-elevated text-text'
-                      : 'text-text-secondary hover:bg-surface-elevated/60 hover:text-text'
+                      ? 'bg-surface text-text'
+                      : 'text-text-secondary hover:bg-surface/70 hover:text-text'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-3">
@@ -165,7 +176,7 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
                   </span>
 
                   <span className="flex shrink-0 items-center gap-1.5">
-                    <span className="hidden text-[11px] text-text-secondary sm:inline">
+                    <span className="hidden text-xs text-text-secondary sm:inline">
                       {cmd.group}
                     </span>
                     {cmd.shortcut && (
@@ -173,7 +184,7 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
                         {cmd.shortcut.map((key) => (
                           <kbd
                             key={key}
-                            className="rounded border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary"
+                            className="rounded-md border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-xs text-text-secondary"
                           >
                             {key}
                           </kbd>
@@ -187,7 +198,7 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-border bg-base/60 px-4 py-2 text-[11px] text-text-secondary">
+        <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-2 text-xs text-text-secondary">
           <span>Gunakan panah atas/bawah dan Enter</span>
           <span className="font-mono-tabular">{filteredCommands.length} aksi</span>
         </div>

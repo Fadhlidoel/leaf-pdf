@@ -52,7 +52,7 @@ export function ConvertView({
   return (
     <div className="flex min-h-screen flex-col bg-base text-text">
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-border bg-base/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-20 border-b border-border bg-surface">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
@@ -70,8 +70,7 @@ export function ConvertView({
                   Konversi Gambar ↔ PDF
                 </h1>
                 {isDirty && (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  <span className="inline-flex shrink-0 items-center rounded-md border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-xs font-medium text-accent">
                     Belum disimpan
                   </span>
                 )}
@@ -88,7 +87,7 @@ export function ConvertView({
           <div
             role="tablist"
             aria-label="Arah konversi"
-            className="grid shrink-0 grid-cols-2 rounded-xl border border-border bg-surface p-1"
+            className="grid shrink-0 grid-cols-2 rounded-lg border border-border bg-base p-1"
           >
             <button
               type="button"
@@ -96,7 +95,7 @@ export function ConvertView({
               aria-selected={direction === 'image-to-pdf'}
               disabled={isBusy}
               onClick={() => handleSwitchDirection('image-to-pdf')}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium transition-colors ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 text-xs font-medium transition-colors duration-150 ${
                 direction === 'image-to-pdf'
                   ? 'bg-accent text-accent-ink'
                   : 'text-text-secondary hover:text-text'
@@ -112,7 +111,7 @@ export function ConvertView({
               aria-selected={direction === 'pdf-to-image'}
               disabled={isBusy}
               onClick={() => handleSwitchDirection('pdf-to-image')}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium transition-colors ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 text-xs font-medium transition-colors duration-150 ${
                 direction === 'pdf-to-image'
                   ? 'bg-accent text-accent-ink'
                   : 'text-text-secondary hover:text-text'

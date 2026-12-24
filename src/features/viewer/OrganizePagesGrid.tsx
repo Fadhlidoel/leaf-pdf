@@ -228,7 +228,7 @@ const OrganizeGridCard = memo(function OrganizeGridCard({
       onDrop={handleDrop}
       onDragEnd={onDragEnd}
       data-organize-id={pageId}
-      className={`flex flex-col gap-2.5 rounded-xl border border-border bg-surface p-3 transition-colors ${
+      className={`flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors duration-150 ${
         isDragging ? 'opacity-45' : ''
       } ${isDragOver ? 'border-accent bg-accent/[0.06] ring-1 ring-accent' : ''}`}
     >
@@ -243,7 +243,7 @@ const OrganizeGridCard = memo(function OrganizeGridCard({
           </span>
         </span>
         {rotationDelta !== 0 && (
-          <span className="rounded bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-accent">
+          <span className="rounded-md bg-base px-1.5 py-0.5 font-mono-tabular text-xs text-accent">
             +{rotationDelta}°
           </span>
         )}
@@ -258,7 +258,7 @@ const OrganizeGridCard = memo(function OrganizeGridCard({
       >
         <div
           style={{ width: `${fitted.width}px`, height: `${fitted.height}px` }}
-          className="relative overflow-hidden rounded border border-border bg-base shadow-sm"
+          className="relative overflow-hidden rounded-md border border-border bg-base"
         >
           {isInRenderWindow && (
             <canvas
@@ -304,7 +304,7 @@ const OrganizeGridCard = memo(function OrganizeGridCard({
             onClick={() => onRotate(pageId, 180)}
             aria-label={`Putar halaman ${displayPageNumber} 180 derajat`}
             title="Putar 180°"
-            className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-base px-1.5 font-mono-tabular text-[11px] text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text"
+            className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-base px-1.5 font-mono-tabular text-xs text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text"
           >
             180°
           </button>

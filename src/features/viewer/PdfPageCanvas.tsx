@@ -294,7 +294,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
             Hal. {displayPageNumber}
           </span>
           {rotationDelta !== 0 && (
-            <span className="rounded bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-accent">
+            <span className="rounded-md bg-base px-1.5 py-0.5 font-mono-tabular text-xs text-accent">
               +{rotationDelta}°
             </span>
           )}
@@ -324,7 +324,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
             onClick={() => onRotate(pageId, 180)}
             aria-label={`Putar halaman ${displayPageNumber} 180 derajat`}
             title="Putar 180°"
-            className="inline-flex h-8 items-center justify-center rounded-md px-1.5 font-mono-tabular text-[11px] text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text"
+            className="inline-flex h-8 items-center justify-center rounded-md px-1.5 font-mono-tabular text-xs text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text"
           >
             180°
           </button>
@@ -373,7 +373,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
           width: `${displayWidth}px`,
           height: `${displayHeight}px`,
         }}
-        className="relative overflow-hidden rounded-sm border border-border bg-surface shadow-sm"
+        className="relative overflow-hidden rounded-sm border border-border bg-surface"
       >
         {isInRenderWindow && (
           <canvas

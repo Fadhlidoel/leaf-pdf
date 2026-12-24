@@ -77,7 +77,9 @@ export type {
   PdfAnnotation,
   PdfMappedRect,
   PdfPoint,
+  TextAlign,
   TextAnnotation,
+  TextFontFamily,
 } from './annotate.ts';
 export type {
   ExportProgress,

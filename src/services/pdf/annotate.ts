@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, degrees, rgb, type RGB } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type RGB } from 'pdf-lib';
 import {
   buildOrganizedPdfFileName,
   normalizeRotation,
@@ -21,6 +21,9 @@ interface BaseAnnotation {
   color: string;
 }
 
+export type TextFontFamily = 'sans' | 'serif' | 'mono';
+export type TextAlign = 'left' | 'center' | 'right';
+
 export interface TextAnnotation extends BaseAnnotation {
   type: 'text';
   /** Visual top-left X fraction (0..1) */
@@ -30,6 +33,39 @@ export interface TextAnnotation extends BaseAnnotation {
   text: string;
   /** Font size in PDF points (at scale = 1) */
   fontSize: number;
+  fontFamily?: TextFontFamily;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  textAlign?: TextAlign;
+  lineHeight?: number;
+}
+
+function resolveStandardFont(
+  family: TextFontFamily = 'sans',
+  weight: 'normal' | 'bold' = 'normal',
+  style: 'normal' | 'italic' = 'normal',
+): StandardFonts {
+  const isBold = weight === 'bold';
+  const isItalic = style === 'italic';
+
+  if (family === 'serif') {
+    if (isBold && isItalic) return StandardFonts.TimesRomanBoldItalic;
+    if (isBold) return StandardFonts.TimesRomanBold;
+    if (isItalic) return StandardFonts.TimesRomanItalic;
+    return StandardFonts.TimesRoman;
+  }
+
+  if (family === 'mono') {
+    if (isBold && isItalic) return StandardFonts.CourierBoldOblique;
+    if (isBold) return StandardFonts.CourierBold;
+    if (isItalic) return StandardFonts.CourierOblique;
+    return StandardFonts.Courier;
+  }
+
+  if (isBold && isItalic) return StandardFonts.HelveticaBoldOblique;
+  if (isBold) return StandardFonts.HelveticaBold;
+  if (isItalic) return StandardFonts.HelveticaOblique;
+  return StandardFonts.Helvetica;
 }
 
 export interface ImageAnnotation extends BaseAnnotation {
@@ -220,8 +256,14 @@ export async function exportAnnotatedPdf(
     }
   }
 
-  const needsFont = annotations.some((ann) => ann.type === 'text');
-  const helvetica = needsFont ? await outputDoc.embedFont(StandardFonts.Helvetica) : null;
+  const fontCache = new Map<StandardFonts, PDFFont>();
+  async function getEmbeddedFont(fontEnum: StandardFonts): Promise<PDFFont> {
+    const existing = fontCache.get(fontEnum);
+    if (existing) return existing;
+    const embedded = await outputDoc.embedFont(fontEnum);
+    fontCache.set(fontEnum, embedded);
+    return embedded;
+  }
 
   for (let i = 0; i < copiedPages.length; i += 1) {
     const copiedPage = copiedPages[i];
@@ -242,6 +284,7 @@ export async function exportAnnotatedPdf(
     if (!pageAnns || pageAnns.length === 0) continue;
 
     const { width: mediaW, height: mediaH } = copiedPage.getSize();
+    const visualW = totalRotation === 90 || totalRotation === 270 ? mediaH : mediaW;
     const visualH = totalRotation === 90 || totalRotation === 270 ? mediaW : mediaH;
 
     for (const ann of pageAnns) {
@@ -311,19 +354,38 @@ export async function exportAnnotatedPdf(
         continue;
       }
 
-      if (ann.type === 'text' && helvetica) {
+      if (ann.type === 'text') {
+        const fontEnum = resolveStandardFont(ann.fontFamily, ann.fontWeight, ann.fontStyle);
+        const pdfFont = await getEmbeddedFont(fontEnum);
         const lines = ann.text.split(/\r?\n/);
-        const lineHeight = ann.fontSize * 1.25;
+        const lineHeightMultiplier = ann.lineHeight ?? 1.25;
+        const lineHeight = ann.fontSize * lineHeightMultiplier;
         const color = hexToPdfRgb(ann.color);
+        const align = ann.textAlign ?? 'left';
+
+        const lineWidths = lines.map((line) =>
+          line ? pdfFont.widthOfTextAtSize(line, ann.fontSize) : 0,
+        );
+        const blockWidth = Math.max(0, ...lineWidths);
 
         for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
           const line = lines[lineIdx];
           if (!line) continue;
 
+          const lineW = lineWidths[lineIdx];
+          let alignOffsetPt = 0;
+          if (align === 'center') {
+            alignOffsetPt = (blockWidth - lineW) / 2;
+          } else if (align === 'right') {
+            alignOffsetPt = blockWidth - lineW;
+          }
+          const alignOffsetNorm = alignOffsetPt / Math.max(1, visualW);
+
           // Offset downward in visual space by ascent (~0.85em) + line index
-          const baselineOffsetNorm = (ann.fontSize * 0.85 + lineIdx * lineHeight) / Math.max(1, visualH);
+          const baselineOffsetNorm =
+            (ann.fontSize * 0.85 + lineIdx * lineHeight) / Math.max(1, visualH);
           const pos = mapVisualPointToPdf(
-            ann.x,
+            ann.x + alignOffsetNorm,
             ann.y + baselineOffsetNorm,
             mediaW,
             mediaH,
@@ -333,7 +395,7 @@ export async function exportAnnotatedPdf(
             x: pos.x,
             y: pos.y,
             size: ann.fontSize,
-            font: helvetica,
+            font: pdfFont,
             color,
             rotate: totalRotation !== 0 ? degrees(totalRotation) : undefined,
           });

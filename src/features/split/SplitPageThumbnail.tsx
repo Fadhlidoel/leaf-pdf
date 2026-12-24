@@ -162,7 +162,7 @@ export const SplitPageThumbnail = memo(function SplitPageThumbnail({
       aria-pressed={isSelected}
       aria-label={`${isSelected ? 'Batalkan pilihan' : 'Pilih'} halaman ${pageNumber}`}
       onClick={() => onToggle(pageNumber)}
-      className={`group relative flex flex-col items-center gap-2.5 rounded-xl border p-3 text-center transition-colors disabled:opacity-60 ${
+      className={`group relative flex flex-col items-center gap-2.5 rounded-lg border p-3 text-center transition-colors duration-150 disabled:opacity-60 ${
         isSelected
           ? 'border-accent bg-accent/[0.06]'
           : 'border-border bg-surface hover:border-text-secondary/50 hover:bg-surface-elevated/60'
@@ -176,7 +176,7 @@ export const SplitPageThumbnail = memo(function SplitPageThumbnail({
 
         <span className="flex items-center gap-1.5">
           {selectionOrder !== undefined && (
-            <span className="rounded bg-base px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary">
+            <span className="rounded-md bg-base px-1.5 py-0.5 font-mono-tabular text-xs text-text-secondary">
               #{selectionOrder}
             </span>
           )}
@@ -197,7 +197,7 @@ export const SplitPageThumbnail = memo(function SplitPageThumbnail({
       <div className="flex h-[184px] w-full items-center justify-center">
         <div
           style={{ width: `${fitted.width}px`, height: `${fitted.height}px` }}
-          className="relative overflow-hidden rounded border border-border bg-base shadow-sm"
+          className="relative overflow-hidden rounded-md border border-border bg-base"
         >
           {isInRenderWindow && (
             <canvas

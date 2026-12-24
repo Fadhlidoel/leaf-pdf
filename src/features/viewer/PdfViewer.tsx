@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,12 +21,12 @@ import {
   Minus,
   MoveHorizontal,
   PanelLeft,
-  PenTool,
   Plus,
   Redo2,
   RotateCcw,
   RotateCw,
   Search,
+  SlidersHorizontal,
   Trash2,
   Undo2,
   X,
@@ -37,7 +45,6 @@ import {
   createInitialPageOrder,
   exportAnnotatedPdf,
   getPdfDocumentPageMetrics,
-  hasPageOrganizationChanges,
   normalizeRotation,
   openPdfDocument,
   runPdfExportPipeline,
@@ -53,6 +60,7 @@ import {
   type PdfSearchMatch,
 } from '../../services/pdf';
 import { AnnotationPanel } from './AnnotationPanel.tsx';
+import { FloatingToolPill } from './FloatingToolPill.tsx';
 import { OrganizePagesGrid } from './OrganizePagesGrid.tsx';
 import type {
   AnnotationTool,
@@ -60,15 +68,26 @@ import type {
   StagedImageAsset,
 } from './PageAnnotationOverlay.tsx';
 import { PdfPageCanvas } from './PdfPageCanvas.tsx';
-import { PdfSearchBar } from './PdfSearchBar.tsx';
 import { ThumbnailSidebar } from './ThumbnailSidebar.tsx';
 import { ViewerToolbar, type ZoomMode } from './ViewerToolbar.tsx';
+import { WorkspaceFeatureBar, type WorkspaceFeatureMode } from './WorkspaceFeatureBar.tsx';
+
+export interface PdfViewerHandle {
+  requestClose: () => void;
+}
 
 interface PdfViewerProps {
+  ref?: Ref<PdfViewerHandle>;
   document: OpenedPdfDocument;
+  isActive?: boolean;
+  initialMode?: WorkspaceFeatureMode;
+  initialZoomMode?: ZoomMode;
   onClose: () => void;
   onOpenAnother: () => void;
-  isOpeningAnother?: boolean;
+  onOpenConvert?: () => void;
+  onOpenMergeSplit?: () => void;
+  onDirtyChange?: (isDirty: boolean) => void;
+  onDocumentSaved?: (doc: OpenedPdfDocument) => void;
   externalError?: string | null;
   onDismissExternalError?: () => void;
 }
@@ -98,6 +117,11 @@ interface EditorHistory {
 const DEFAULT_TOOL_SETTINGS: AnnotationToolSettings = {
   textColor: '#111315',
   textSize: 16,
+  textFontFamily: 'sans',
+  textFontWeight: 'normal',
+  textFontStyle: 'normal',
+  textAlign: 'left',
+  textLineHeight: 1.25,
   highlightColor: '#FACC15',
   highlightOpacity: 0.35,
   drawColor: '#DC2626',
@@ -213,14 +237,22 @@ function reorderList<T>(list: T[], fromIndex: number, toIndex: number): T[] {
 }
 
 export function PdfViewer({
+  ref,
   document: openedDoc,
+  isActive = true,
+  initialMode = 'view',
+  initialZoomMode = 'fit-width',
   onClose,
   onOpenAnother,
-  isOpeningAnother = false,
+  onOpenConvert,
+  onOpenMergeSplit,
+  onDirtyChange,
+  onDocumentSaved,
   externalError = null,
   onDismissExternalError,
 }: PdfViewerProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pageElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const renderObserverRef = useRef<IntersectionObserver | null>(null);
   const activeObserverRef = useRef<IntersectionObserver | null>(null);
@@ -228,6 +260,9 @@ export function PdfViewer({
   const pageTextCacheRef = useRef<PdfPageTextCache>(new Map());
 
   const [loadState, setLoadState] = useState<ViewerLoadState>({ status: 'loading' });
+  const [activeFeature, setActiveFeature] = useState<WorkspaceFeatureMode>(initialMode);
+  const [isToolPillCollapsed, setIsToolPillCollapsed] = useState(false);
+  const [deletedPageNotice, setDeletedPageNotice] = useState<string | null>(null);
   const [pageDimensions, setPageDimensions] = useState<Record<number, PdfPageDimensions>>({});
   const [editorHistory, setEditorHistory] = useState<EditorHistory>({
     past: [],
@@ -240,13 +275,15 @@ export function PdfViewer({
     width: MAX_FIT_WIDTH,
     height: 760,
   });
-  const [zoomMode, setZoomMode] = useState<ZoomMode>('fit-width');
+  const [zoomMode, setZoomMode] = useState<ZoomMode>(initialZoomMode);
   const [customScale, setCustomScale] = useState<number>(1);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024,
   );
   const [isAnnotationPanelOpen, setIsAnnotationPanelOpen] = useState<boolean>(
-    () => typeof window !== 'undefined' && window.innerWidth >= 1280,
+    () =>
+      initialMode === 'edit' ||
+      (typeof window !== 'undefined' && window.innerWidth >= 1280),
   );
   const [isOrganizeMode, setIsOrganizeMode] = useState(false);
 
@@ -274,7 +311,6 @@ export function PdfViewer({
   const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
 
   // Text search state
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchMatches, setSearchMatches] = useState<PdfSearchMatch[]>([]);
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
@@ -287,14 +323,14 @@ export function PdfViewer({
   const annotations = editorHistory.present.annotations;
   const canUndo = editorHistory.past.length > 0;
   const canRedo = editorHistory.future.length > 0;
-  const hasEditsFromOriginal =
-    loadState.status === 'ready' &&
-    (hasPageOrganizationChanges(organizedPages, loadState.numPages) || annotations.length > 0);
   const isDirty =
     loadState.status === 'ready' &&
     lastSavedSnapshot !== null &&
     !areEditorSnapshotsEqual(editorHistory.present, lastSavedSnapshot);
-  const hasChanges = isDirty || hasEditsFromOriginal;
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   // Warn before browser tab refresh/close when unsaved edits exist.
   useEffect(() => {
@@ -577,13 +613,19 @@ export function PdfViewer({
 
   const handleDeletePage = useCallback(
     (pageId: string) => {
+      let deletedDisplayNum = -1;
       commitEditorMutation((snap) => {
         if (snap.pages.length <= 1) return snap;
+        const idx = snap.pages.findIndex((spec) => spec.id === pageId);
+        if (idx >= 0) deletedDisplayNum = idx + 1;
         return {
           pages: snap.pages.filter((spec) => spec.id !== pageId),
           annotations: snap.annotations.filter((ann) => ann.pageId !== pageId),
         };
       });
+      if (deletedDisplayNum > 0) {
+        setDeletedPageNotice(`Halaman ${deletedDisplayNum} dihapus.`);
+      }
     },
     [commitEditorMutation],
   );
@@ -705,8 +747,22 @@ export function PdfViewer({
   }, []);
 
   const handleSelectTool = useCallback((tool: AnnotationTool) => {
+    setIsOrganizeMode(false);
     setActiveTool(tool);
     if (tool !== 'select') {
+      setSelectedAnnotationId(null);
+      setIsAnnotationPanelOpen(true);
+    }
+  }, []);
+
+  const handleSelectFeature = useCallback((mode: WorkspaceFeatureMode) => {
+    setActiveFeature(mode);
+    setIsToolPillCollapsed(false);
+    if (mode === 'edit') {
+      setIsOrganizeMode(false);
+      setIsAnnotationPanelOpen(true);
+    } else {
+      setActiveTool('select');
       setSelectedAnnotationId(null);
     }
   }, []);
@@ -751,6 +807,7 @@ export function PdfViewer({
   const handleUndo = useCallback(() => {
     setSaveSuccessMessage(null);
     setSaveErrorMessage(null);
+    setDeletedPageNotice(null);
     setEditorHistory((prev) => {
       if (prev.past.length === 0) return prev;
       const previous = prev.past[prev.past.length - 1];
@@ -819,6 +876,14 @@ export function PdfViewer({
     onClose();
   }, [isDirty, isSaving, onClose]);
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      requestClose: handleRequestClose,
+    }),
+    [handleRequestClose],
+  );
+
   const handleRequestOpenAnother = useCallback(() => {
     if (isSaving) return;
     if (isDirty) {
@@ -878,6 +943,12 @@ export function PdfViewer({
         setSaveSuccessMessage(
           `Perubahan berhasil disimpan ke "${exported.fileName}" (${snapshotBeingSaved.pages.length} halaman, ${formatFileSize(exported.byteLength)}).`,
         );
+        onDocumentSaved?.({
+          name: exported.fileName,
+          size: exported.byteLength,
+          numPages: snapshotBeingSaved.pages.length,
+          data: exported.data,
+        });
 
         const nextAction = pendingNavigation;
         setPendingNavigation(null);
@@ -901,6 +972,7 @@ export function PdfViewer({
       isSaving,
       loadState.status,
       onClose,
+      onDocumentSaved,
       onOpenAnother,
       openedDoc.data,
       openedDoc.name,
@@ -1034,7 +1106,7 @@ export function PdfViewer({
 
   // Debounced full-document text search with AbortController & per-document text cache.
   useEffect(() => {
-    if (loadState.status !== 'ready' || !isSearchOpen) return;
+    if (loadState.status !== 'ready') return;
 
     const trimmed = searchQuery.trim();
     if (!trimmed) return;
@@ -1072,7 +1144,7 @@ export function PdfViewer({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [loadState, isSearchOpen, searchQuery, scale, organizedPages, scrollToPage]);
+  }, [loadState, searchQuery, scale, organizedPages, scrollToPage]);
 
   const handleSearchQueryChange = useCallback((value: string) => {
     setSearchQuery(value);
@@ -1084,11 +1156,16 @@ export function PdfViewer({
   }, []);
 
   const handleCloseSearch = useCallback(() => {
-    setIsSearchOpen(false);
     setSearchQuery('');
     setSearchMatches([]);
     setActiveMatchIndex(0);
     setIsSearching(false);
+  }, []);
+
+  const focusInlineSearch = useCallback(() => {
+    setIsPaletteOpen(false);
+    searchInputRef.current?.focus();
+    searchInputRef.current?.select();
   }, []);
 
   const jumpToMatch = useCallback(
@@ -1161,8 +1238,10 @@ export function PdfViewer({
 
   const canUseDocumentTools = loadState.status === 'ready' && organizedPages.length > 0;
 
-  // Global keyboard shortcuts for Command Palette, search, undo/redo, save, open, navigation, zoom, sidebar.
+  // Global keyboard shortcuts (only when this tab is active).
   useEffect(() => {
+    if (!isActive) return;
+
     function handleKeyDown(event: KeyboardEvent) {
       const hasModifier = event.ctrlKey || event.metaKey;
       const lowerKey = event.key.toLowerCase();
@@ -1175,18 +1254,17 @@ export function PdfViewer({
 
       if (hasModifier && lowerKey === 'o') {
         event.preventDefault();
-        handleRequestOpenAnother();
+        onOpenAnother();
         return;
       }
 
       if (hasModifier && lowerKey === 'f' && canUseDocumentTools) {
         event.preventDefault();
-        setIsPaletteOpen(false);
-        setIsSearchOpen(true);
+        focusInlineSearch();
         return;
       }
 
-      if (hasModifier && lowerKey === 's' && hasChanges) {
+      if (hasModifier && lowerKey === 's' && canUseDocumentTools && !isSaving) {
         event.preventDefault();
         handleOpenSaveDialog();
         return;
@@ -1286,16 +1364,18 @@ export function PdfViewer({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    isActive,
     canUseDocumentTools,
     canUndo,
     canRedo,
-    hasChanges,
     isOrganizeMode,
     isPaletteOpen,
     isSaveDialogOpen,
+    isSaving,
     isUnsavedModalOpen,
     totalPages,
-    handleRequestOpenAnother,
+    onOpenAnother,
+    focusInlineSearch,
     handleUndo,
     handleRedo,
     handleOpenSaveDialog,
@@ -1375,12 +1455,12 @@ export function PdfViewer({
       },
       {
         id: 'save-organized',
-        label: 'Simpan PDF hasil perubahan',
+        label: 'Simpan PDF',
         group: 'Dokumen',
         keywords: ['save', 'simpan', 'export', 'ekspor'],
         shortcut: ['Ctrl', 'S'],
         icon: Download,
-        disabled: !hasChanges || isSaving,
+        disabled: !canUseDocumentTools || isSaving,
         onSelect: handleOpenSaveDialog,
       },
       {
@@ -1391,7 +1471,7 @@ export function PdfViewer({
         shortcut: ['Ctrl', 'F'],
         icon: Search,
         disabled: !canUseDocumentTools,
-        onSelect: () => setIsSearchOpen(true),
+        onSelect: focusInlineSearch,
       },
       {
         id: 'toggle-sidebar',
@@ -1486,6 +1566,7 @@ export function PdfViewer({
     canUndo,
     canUseDocumentTools,
     clampedCurrentPage,
+    focusInlineSearch,
     handleDeletePage,
     handleFitPage,
     handleFitWidth,
@@ -1499,7 +1580,6 @@ export function PdfViewer({
     handleUndo,
     handleZoomIn,
     handleZoomOut,
-    hasChanges,
     isOrganizeMode,
     isSaving,
     isSidebarOpen,
@@ -1508,194 +1588,33 @@ export function PdfViewer({
     totalPages,
   ]);
 
-  const iconHeaderBtn =
-    'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-border bg-base text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40';
-
   return (
-    <div className="flex h-screen flex-col bg-base text-text">
-      <header className="shrink-0 border-b border-border bg-surface">
-        <div className="flex w-full flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2">
-            <Button
-              variant="secondary"
-              onClick={handleRequestClose}
-              disabled={isOpeningAnother || isSaving}
-              className="shrink-0 px-3"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Kembali</span>
-            </Button>
+    <div className="flex min-h-0 flex-1 flex-col bg-base text-text">
+      <h1 className="sr-only">{openedDoc.name}</h1>
 
-            {canUseDocumentTools && (
-              <button
-                type="button"
-                onClick={() => setIsSidebarOpen((open) => !open)}
-                aria-expanded={isSidebarOpen}
-                aria-controls="pdf-thumbnail-sidebar"
-                aria-label={isSidebarOpen ? 'Tutup sidebar thumbnail' : 'Buka sidebar thumbnail'}
-                title="Thumbnail halaman ([)"
-                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                  isSidebarOpen
-                    ? 'border-accent/50 bg-surface-elevated text-accent'
-                    : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
-                }`}
-              >
-                <PanelLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-
-            <div className="min-w-0 pl-1">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-sm font-medium text-text">{openedDoc.name}</h1>
-                {isDirty ? (
-                  <span
-                    role="status"
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-                    Belum disimpan
-                  </span>
-                ) : hasEditsFromOriginal ? (
-                  <span className="shrink-0 rounded border border-border bg-base px-1.5 py-0.5 text-[11px] text-text-secondary">
-                    Tersimpan
-                  </span>
-                ) : null}
-              </div>
-              <p className="font-mono-tabular text-xs text-text-secondary">
-                Halaman {clampedCurrentPage} / {totalPages} &middot; {formatFileSize(openedDoc.size)}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {canUseDocumentTools && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  disabled={!canUndo || isSaving}
-                  aria-label="Urungkan perubahan halaman"
-                  title="Undo (Ctrl+Z)"
-                  className={iconHeaderBtn}
-                >
-                  <Undo2 className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRedo}
-                  disabled={!canRedo || isSaving}
-                  aria-label="Ulangi perubahan halaman"
-                  title="Redo (Ctrl+Y)"
-                  className={iconHeaderBtn}
-                >
-                  <Redo2 className="h-4 w-4" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsOrganizeMode((v) => !v)}
-                  aria-pressed={isOrganizeMode}
-                  aria-label={isOrganizeMode ? 'Kembali ke mode baca' : 'Buka grid atur halaman'}
-                  title="Mode grid atur halaman"
-                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors ${
-                    isOrganizeMode
-                      ? 'border-accent/50 bg-surface-elevated text-accent'
-                      : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
-                  }`}
-                >
-                  <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-                  <span className="hidden lg:inline">Atur Halaman</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsOrganizeMode(false);
-                    setIsAnnotationPanelOpen((open) => !open);
-                  }}
-                  aria-expanded={isAnnotationPanelOpen && !isOrganizeMode}
-                  aria-controls="pdf-annotation-panel"
-                  aria-label={isAnnotationPanelOpen ? 'Tutup panel anotasi' : 'Buka panel anotasi'}
-                  title="Panel teks, gambar & anotasi"
-                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors ${
-                    isAnnotationPanelOpen && !isOrganizeMode
-                      ? 'border-accent/50 bg-surface-elevated text-accent'
-                      : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
-                  }`}
-                >
-                  <PenTool className="h-4 w-4" aria-hidden="true" />
-                  <span className="hidden lg:inline">Anotasi</span>
-                </button>
-
-                {hasChanges && (
-                  <Button
-                    variant="primary"
-                    onClick={handleOpenSaveDialog}
-                    disabled={isSaving}
-                    className="shrink-0 px-3"
-                  >
-                    {isSaving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    <span className="hidden sm:inline">
-                      {isSaving ? 'Menyimpan...' : 'Simpan PDF'}
-                    </span>
-                  </Button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setIsSearchOpen((open) => !open)}
-                  aria-expanded={isSearchOpen}
-                  aria-label="Cari teks dalam PDF"
-                  title="Cari teks (Ctrl+F)"
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border transition-colors ${
-                    isSearchOpen
-                      ? 'border-accent/50 bg-surface-elevated text-accent'
-                      : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
-                  }`}
-                >
-                  <Search className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsPaletteOpen(true)}
-              aria-label="Buka Command Palette"
-              title="Command Palette (Ctrl+K)"
-              className="hidden min-h-[44px] items-center gap-2 rounded-lg border border-border bg-base px-3 text-xs text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text xl:inline-flex"
-            >
-              <span>Perintah</span>
-              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary">
-                Ctrl K
-              </kbd>
-            </button>
-
-            <Button
-              variant="secondary"
-              onClick={handleRequestOpenAnother}
-              disabled={isOpeningAnother || isSaving}
-              className="shrink-0"
-            >
-              {isOpeningAnother ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <FolderOpen className="h-4 w-4" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">
-                {isOpeningAnother ? 'Membuka...' : 'Buka PDF lain'}
-              </span>
-            </Button>
-          </div>
-        </div>
-      </header>
+      {/* Row 2: Feature Bar (6 labeled features + inline search + primary lime Save) */}
+      <WorkspaceFeatureBar
+        activeFeature={activeFeature}
+        canUseDocumentTools={canUseDocumentTools}
+        isDirty={isDirty}
+        isSaving={isSaving}
+        searchInputRef={searchInputRef}
+        searchQuery={searchQuery}
+        isSearching={isSearching}
+        totalMatches={searchMatches.length}
+        activeMatchIndex={activeMatchIndex}
+        onSelectFeature={handleSelectFeature}
+        onOpenConvert={() => onOpenConvert?.()}
+        onOpenMergeSplit={() => onOpenMergeSplit?.()}
+        onSearchQueryChange={handleSearchQueryChange}
+        onPrevMatch={handlePrevMatch}
+        onNextMatch={handleNextMatch}
+        onClearSearch={handleCloseSearch}
+        onSavePdf={handleOpenSaveDialog}
+      />
 
       {(externalError || saveErrorMessage) && (
-        <div className="shrink-0 border-b border-error/30 bg-error/10 px-4 py-2.5 sm:px-6">
+        <div className="shrink-0 border-b border-error/30 bg-error/10 px-4 py-2 sm:px-6">
           <div
             role="alert"
             className="mx-auto flex w-full max-w-6xl items-center gap-2.5 text-xs text-error"
@@ -1709,7 +1628,7 @@ export function PdfViewer({
                 onDismissExternalError?.();
               }}
               aria-label="Tutup pesan kesalahan"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/15"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-error hover:bg-error/15"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1718,7 +1637,7 @@ export function PdfViewer({
       )}
 
       {saveSuccessMessage && (
-        <div className="shrink-0 border-b border-accent/30 bg-accent/10 px-4 py-2.5 sm:px-6">
+        <div className="shrink-0 border-b border-accent/30 bg-accent/10 px-4 py-2 sm:px-6">
           <div
             role="status"
             className="mx-auto flex w-full max-w-6xl items-center gap-2.5 text-xs text-text"
@@ -1729,7 +1648,7 @@ export function PdfViewer({
               type="button"
               onClick={() => setSaveSuccessMessage(null)}
               aria-label="Tutup notifikasi simpan"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-elevated hover:text-text"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-surface-elevated hover:text-text"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -1737,146 +1656,248 @@ export function PdfViewer({
         </div>
       )}
 
-      {canUseDocumentTools && (
-        <PdfSearchBar
-          isOpen={isSearchOpen}
-          query={searchQuery}
-          isSearching={isSearching}
-          totalMatches={searchMatches.length}
-          activeMatchIndex={activeMatchIndex}
-          onQueryChange={handleSearchQueryChange}
-          onPrevMatch={handlePrevMatch}
-          onNextMatch={handleNextMatch}
-          onClose={handleCloseSearch}
-        />
+      {deletedPageNotice && (
+        <div className="shrink-0 border-b border-border bg-surface-elevated px-4 py-2 sm:px-6">
+          <div
+            role="status"
+            className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 text-xs text-text"
+          >
+            <span>{deletedPageNotice}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={handleUndo}
+                className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-border bg-surface px-2.5 font-medium text-accent transition-colors duration-150 hover:bg-base disabled:opacity-45"
+              >
+                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Urungkan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeletedPageNotice(null)}
+                aria-label="Tutup notifikasi hapus halaman"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-surface hover:text-text"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
+      {/* Main 3-column workspace area: Left Page Panel + Center Canvas + Right Settings Panel */}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {canUseDocumentTools && !isOrganizeMode && (
-          <ThumbnailSidebar
-            pdfDoc={loadState.pdfDoc}
-            pages={organizedPages}
-            currentPage={clampedCurrentPage}
-            defaultPageSize={loadState.defaultPageSize}
-            pageDimensions={pageDimensions}
-            isOpen={isSidebarOpen}
-            onCloseMobile={() => setIsSidebarOpen(false)}
-            onSelectPage={scrollToPage}
-            onRotatePage={handleRotatePage}
-            onDeletePage={handleDeletePage}
-            onReorderPages={handleReorderPages}
-          />
-        )}
-
-        <main
-          ref={scrollContainerRef}
-          aria-label="Tampilan halaman PDF"
-          className="relative flex-1 overflow-auto bg-base"
-        >
-          {loadState.status === 'loading' && (
-            <div
-              role="status"
-              className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 px-6 text-center"
-            >
-              <Loader2 className="h-5 w-5 animate-spin text-accent" aria-hidden="true" />
-              <p className="text-sm text-text-secondary">Menyiapkan halaman dokumen...</p>
-            </div>
-          )}
-
-          {loadState.status === 'error' && (
-            <div className="flex h-full min-h-[320px] items-center justify-center px-6">
-              <div
-                role="alert"
-                className="w-full max-w-md space-y-4 rounded-2xl border border-error/40 bg-surface p-6 text-center"
-              >
-                <AlertCircle className="mx-auto h-6 w-6 text-error" aria-hidden="true" />
-                <div className="space-y-1.5">
-                  <h2 className="text-base font-medium text-text">
-                    Dokumen tidak dapat ditampilkan
-                  </h2>
-                  <p className="text-xs leading-relaxed text-text-secondary">
-                    {loadState.message}
-                  </p>
-                </div>
-                <Button variant="secondary" onClick={onClose}>
-                  Kembali ke Home
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {loadState.status === 'ready' && organizedPages.length === 0 && (
-            <div className="flex h-full min-h-[320px] items-center justify-center px-6 text-center">
-              <div className="space-y-3">
-                <p className="text-sm text-text-secondary">Dokumen ini tidak memiliki halaman.</p>
-                <Button variant="secondary" onClick={onClose}>
-                  Kembali ke Home
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {loadState.status === 'ready' && organizedPages.length > 0 && isOrganizeMode && (
-            <OrganizePagesGrid
+          <>
+            <ThumbnailSidebar
               pdfDoc={loadState.pdfDoc}
               pages={organizedPages}
+              currentPage={clampedCurrentPage}
               defaultPageSize={loadState.defaultPageSize}
               pageDimensions={pageDimensions}
+              isOpen={isSidebarOpen}
+              onCloseMobile={() => setIsSidebarOpen(false)}
+              onSelectPage={scrollToPage}
               onRotatePage={handleRotatePage}
               onDeletePage={handleDeletePage}
               onMovePage={handleMovePage}
               onReorderPages={handleReorderPages}
-              onOpenPageInReader={handleOpenPageFromGrid}
+            />
+
+            {/* Floating round collapse button (9999px) on right edge of Page panel */}
+            <button
+              type="button"
+              onClick={() => setIsSidebarOpen((open) => !open)}
+              aria-expanded={isSidebarOpen}
+              aria-controls="pdf-thumbnail-sidebar"
+              aria-label={isSidebarOpen ? 'Ciutkan panel halaman' : 'Tampilkan panel halaman'}
+              title={isSidebarOpen ? 'Ciutkan panel halaman ([)' : 'Tampilkan panel halaman ([)'}
+              className={`absolute top-1/2 z-20 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface-elevated text-text-secondary shadow-floating transition-all duration-150 hover:text-text active:bg-base ${
+                isSidebarOpen ? 'left-3 md:left-[192px]' : 'left-3'
+              }`}
+            >
+              {isSidebarOpen ? (
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          </>
+        )}
+
+        {/* Center Canvas Container */}
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-base">
+          {/* Row 3: Floating active tool pill centered over top of canvas */}
+          {canUseDocumentTools && (
+            <FloatingToolPill
+              activeFeature={activeFeature}
+              activeTool={activeTool}
+              isOrganizeMode={isOrganizeMode}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              isSaving={isSaving}
+              isCollapsed={isToolPillCollapsed}
+              onToggleCollapse={() => setIsToolPillCollapsed((v) => !v)}
+              onSelectTool={handleSelectTool}
+              onToggleOrganize={() => setIsOrganizeMode((v) => !v)}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onRotateCurrentPage={(delta) => {
+                if (activePageSpec) handleRotatePage(activePageSpec.id, delta);
+              }}
             />
           )}
 
-          {loadState.status === 'ready' && organizedPages.length > 0 && !isOrganizeMode && (
-            <div className="flex min-w-max flex-col items-center gap-6 px-4 pt-6 pb-24 sm:px-6 sm:pt-8">
-              {organizedPages.map((spec, index) => (
-                <PdfPageCanvas
-                  key={spec.id}
-                  pdfDoc={loadState.pdfDoc}
-                  pageId={spec.id}
-                  displayPageNumber={index + 1}
-                  sourcePageNumber={spec.sourcePageNumber}
-                  rotationDelta={spec.rotationDelta}
-                  scale={scale}
-                  dimensions={pageDimensions[spec.sourcePageNumber] ?? loadState.defaultPageSize}
-                  isInRenderWindow={renderWindowIds.has(spec.id)}
-                  canDelete={organizedPages.length > 1}
-                  canMoveUp={index > 0}
-                  canMoveDown={index < organizedPages.length - 1}
-                  isDragging={draggingPageId === spec.id}
-                  isDragOver={dragOverPageId === spec.id && draggingPageId !== spec.id}
-                  activeTool={activeTool}
-                  toolSettings={toolSettings}
-                  stagedImage={stagedImage}
-                  pageAnnotations={annotationsByPageId.get(spec.id) ?? []}
-                  selectedAnnotationId={selectedAnnotationId}
-                  pageMatches={matchesBySourcePage.get(spec.sourcePageNumber)}
-                  activeMatchId={activeMatchId}
-                  onDimensionsResolved={handleDimensionsResolved}
-                  registerElement={registerElement}
-                  onRotate={handleRotatePage}
-                  onDelete={handleDeletePage}
-                  onMove={handleMovePage}
-                  onDragStart={handleCanvasDragStart}
-                  onDragOver={handleCanvasDragOver}
-                  onDrop={handleCanvasDrop}
-                  onDragEnd={handleCanvasDragEnd}
-                  onSelectAnnotation={setSelectedAnnotationId}
-                  onAddAnnotation={handleAddAnnotation}
-                  onMoveAnnotation={handleMoveAnnotation}
-                  onResizeAnnotation={handleResizeAnnotation}
-                />
-              ))}
-            </div>
+          {/* Reopen button for Right Settings Panel when closed */}
+          {canUseDocumentTools && !isOrganizeMode && !isAnnotationPanelOpen && (
+            <button
+              type="button"
+              onClick={() => setIsAnnotationPanelOpen(true)}
+              aria-expanded={false}
+              aria-controls="pdf-settings-panel"
+              aria-label="Buka panel pengaturan"
+              title="Buka panel pengaturan"
+              className="absolute top-3 right-3 z-20 inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-2.5 text-[13px] font-medium text-text-secondary shadow-floating transition-colors duration-150 hover:text-text"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Pengaturan</span>
+            </button>
           )}
-        </main>
 
+          <main
+            ref={scrollContainerRef}
+            aria-label="Tampilan halaman PDF"
+            className="relative flex-1 overflow-auto bg-base"
+          >
+            {loadState.status === 'loading' && (
+              <div
+                role="status"
+                className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 px-6 text-center"
+              >
+                <Loader2 className="h-5 w-5 animate-spin text-accent" aria-hidden="true" />
+                <p className="text-sm text-text-secondary">Menyiapkan halaman dokumen...</p>
+              </div>
+            )}
+
+            {loadState.status === 'error' && (
+              <div className="flex h-full min-h-[320px] items-center justify-center px-6">
+                <div
+                  role="alert"
+                  className="w-full max-w-md space-y-4 rounded-lg border border-error/40 bg-surface p-6 text-center"
+                >
+                  <AlertCircle className="mx-auto h-6 w-6 text-error" aria-hidden="true" />
+                  <div className="space-y-1.5">
+                    <h2 className="text-base font-medium text-text">
+                      Dokumen tidak dapat ditampilkan
+                    </h2>
+                    <p className="text-xs leading-relaxed text-text-secondary">
+                      {loadState.message}
+                    </p>
+                  </div>
+                  <Button variant="secondary" onClick={onClose}>
+                    Tutup tab
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {loadState.status === 'ready' && organizedPages.length === 0 && (
+              <div className="flex h-full min-h-[320px] items-center justify-center px-6 text-center">
+                <div className="space-y-3">
+                  <p className="text-sm text-text-secondary">Dokumen ini tidak memiliki halaman.</p>
+                  <Button variant="secondary" onClick={onClose}>
+                    Tutup tab
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {loadState.status === 'ready' && organizedPages.length > 0 && isOrganizeMode && (
+              <div className="pt-14">
+                <OrganizePagesGrid
+                  pdfDoc={loadState.pdfDoc}
+                  pages={organizedPages}
+                  defaultPageSize={loadState.defaultPageSize}
+                  pageDimensions={pageDimensions}
+                  onRotatePage={handleRotatePage}
+                  onDeletePage={handleDeletePage}
+                  onMovePage={handleMovePage}
+                  onReorderPages={handleReorderPages}
+                  onOpenPageInReader={handleOpenPageFromGrid}
+                />
+              </div>
+            )}
+
+            {loadState.status === 'ready' && organizedPages.length > 0 && !isOrganizeMode && (
+              <div className="flex min-w-max flex-col items-center gap-6 px-4 pt-16 pb-24 sm:px-6">
+                {organizedPages.map((spec, index) => (
+                  <PdfPageCanvas
+                    key={spec.id}
+                    pdfDoc={loadState.pdfDoc}
+                    pageId={spec.id}
+                    displayPageNumber={index + 1}
+                    sourcePageNumber={spec.sourcePageNumber}
+                    rotationDelta={spec.rotationDelta}
+                    scale={scale}
+                    dimensions={pageDimensions[spec.sourcePageNumber] ?? loadState.defaultPageSize}
+                    isInRenderWindow={renderWindowIds.has(spec.id)}
+                    canDelete={organizedPages.length > 1}
+                    canMoveUp={index > 0}
+                    canMoveDown={index < organizedPages.length - 1}
+                    isDragging={draggingPageId === spec.id}
+                    isDragOver={dragOverPageId === spec.id && draggingPageId !== spec.id}
+                    activeTool={activeFeature === 'edit' ? activeTool : 'select'}
+                    toolSettings={toolSettings}
+                    stagedImage={stagedImage}
+                    pageAnnotations={annotationsByPageId.get(spec.id) ?? []}
+                    selectedAnnotationId={selectedAnnotationId}
+                    pageMatches={matchesBySourcePage.get(spec.sourcePageNumber)}
+                    activeMatchId={activeMatchId}
+                    onDimensionsResolved={handleDimensionsResolved}
+                    registerElement={registerElement}
+                    onRotate={handleRotatePage}
+                    onDelete={handleDeletePage}
+                    onMove={handleMovePage}
+                    onDragStart={handleCanvasDragStart}
+                    onDragOver={handleCanvasDragOver}
+                    onDrop={handleCanvasDrop}
+                    onDragEnd={handleCanvasDragEnd}
+                    onSelectAnnotation={setSelectedAnnotationId}
+                    onAddAnnotation={handleAddAnnotation}
+                    onMoveAnnotation={handleMoveAnnotation}
+                    onResizeAnnotation={handleResizeAnnotation}
+                  />
+                ))}
+              </div>
+            )}
+          </main>
+
+          {/* Bottom-center floating zoom & page navigation pill */}
+          {canUseDocumentTools && !isOrganizeMode && (
+            <ViewerToolbar
+              currentPage={clampedCurrentPage}
+              numPages={totalPages}
+              scale={scale}
+              zoomMode={zoomMode}
+              canZoomOut={scale > MIN_ZOOM + 0.001}
+              canZoomIn={scale < MAX_ZOOM - 0.001}
+              onPrevPage={handlePrevPage}
+              onNextPage={handleNextPage}
+              onJumpToPage={scrollToPage}
+              onZoomIn={handleZoomIn}
+              onZoomOut={handleZoomOut}
+              onFitWidth={handleFitWidth}
+              onFitPage={handleFitPage}
+            />
+          )}
+        </div>
+
+        {/* Right contextual Settings Panel */}
         {canUseDocumentTools && !isOrganizeMode && (
           <AnnotationPanel
             isOpen={isAnnotationPanelOpen}
+            activeFeature={activeFeature}
             currentPage={clampedCurrentPage}
             activeTool={activeTool}
             toolSettings={toolSettings}
@@ -1884,8 +1905,6 @@ export function PdfViewer({
             annotations={annotations}
             currentPageAnnotations={currentPageAnnotations}
             selectedAnnotation={selectedAnnotation}
-            hasChanges={hasChanges}
-            isSaving={isSaving}
             onClose={() => setIsAnnotationPanelOpen(false)}
             onSelectTool={handleSelectTool}
             onUpdateToolSettings={handleUpdateToolSettings}
@@ -1894,29 +1913,9 @@ export function PdfViewer({
             onSelectAnnotation={setSelectedAnnotationId}
             onUpdateAnnotation={handleUpdateAnnotation}
             onDeleteAnnotation={handleDeleteAnnotation}
-            onSavePdf={handleOpenSaveDialog}
           />
         )}
       </div>
-
-      {canUseDocumentTools && !isOrganizeMode && (
-        <ViewerToolbar
-          currentPage={clampedCurrentPage}
-          numPages={totalPages}
-          scale={scale}
-          zoomMode={zoomMode}
-          canZoomOut={scale > MIN_ZOOM + 0.001}
-          canZoomIn={scale < MAX_ZOOM - 0.001}
-          fileSize={openedDoc.size}
-          onPrevPage={handlePrevPage}
-          onNextPage={handleNextPage}
-          onJumpToPage={scrollToPage}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onFitWidth={handleFitWidth}
-          onFitPage={handleFitPage}
-        />
-      )}
 
       {isPaletteOpen && (
         <CommandPalette

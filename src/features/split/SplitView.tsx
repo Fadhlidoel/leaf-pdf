@@ -35,6 +35,7 @@ import { SplitPageThumbnail } from './SplitPageThumbnail.tsx';
 
 interface SplitViewProps {
   onBack: () => void;
+  onSwitchToMerge?: () => void;
   onOpenExtractedDocument: (doc: OpenedPdfDocument) => void;
 }
 
@@ -65,7 +66,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
+export function SplitView({
+  onBack,
+  onSwitchToMerge,
+  onOpenExtractedDocument,
+}: SplitViewProps) {
   const sessionRef = useRef<PdfDocumentSession | null>(null);
   const thumbElementsRef = useRef<Map<number, HTMLButtonElement>>(new Map());
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -87,6 +92,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [isSavedCurrentState, setIsSavedCurrentState] = useState(false);
   const [isUnsavedModalOpen, setIsUnsavedModalOpen] = useState(false);
+  const [pendingLeaveTarget, setPendingLeaveTarget] = useState<'back' | 'merge'>('back');
   const [isDragActive, setIsDragActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<SplitSuccessInfo | null>(null);
@@ -386,13 +392,22 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
     }
   }
 
-  function handleRequestBack() {
+  function requestLeave(target: 'back' | 'merge') {
     if (isProcessing) return;
     if (isDirty) {
+      setPendingLeaveTarget(target);
       setIsUnsavedModalOpen(true);
       return;
     }
-    onBack();
+    if (target === 'merge' && onSwitchToMerge) {
+      onSwitchToMerge();
+    } else {
+      onBack();
+    }
+  }
+
+  function handleRequestBack() {
+    requestLeave('back');
   }
 
   async function runExport(action: 'save' | 'preview', exitAfterSave = false) {
@@ -504,7 +519,11 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
       });
 
       if (exitAfterSave) {
-        onBack();
+        if (pendingLeaveTarget === 'merge' && onSwitchToMerge) {
+          onSwitchToMerge();
+        } else {
+          onBack();
+        }
       }
     } catch (error) {
       setErrorMessage(
@@ -530,8 +549,8 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
       onDrop={handleDrop}
     >
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-border bg-base/95 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
+      <header className="sticky top-0 z-20 border-b border-border bg-surface">
+        <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -545,11 +564,10 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-base font-semibold tracking-tight text-text">
-                  Pisah PDF
+                  Gabung & Pisah PDF
                 </h1>
                 {isDirty && (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  <span className="inline-flex shrink-0 items-center rounded-md border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-xs font-medium text-accent">
                     Belum disimpan
                   </span>
                 )}
@@ -562,17 +580,48 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
             </div>
           </div>
 
-          {source && (
-            <Button
-              variant="secondary"
-              onClick={handlePickFile}
-              disabled={isBusy}
-              className="shrink-0 px-3 text-xs sm:text-sm"
-            >
-              <FolderOpen className="h-4 w-4" aria-hidden="true" />
-              <span>Ganti PDF</span>
-            </Button>
-          )}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {onSwitchToMerge && (
+              <div
+                role="tablist"
+                aria-label="Mode Gabung atau Pisah PDF"
+                className="grid shrink-0 grid-cols-2 rounded-lg border border-border bg-base p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={false}
+                  disabled={isBusy}
+                  onClick={() => requestLeave('merge')}
+                  className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium text-text-secondary transition-colors duration-150 hover:text-text disabled:opacity-50"
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Gabung</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={true}
+                  className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink"
+                >
+                  <Scissors className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Pisah</span>
+                </button>
+              </div>
+            )}
+
+            {source && (
+              <Button
+                variant="secondary"
+                onClick={handlePickFile}
+                disabled={isBusy}
+                className="min-h-[38px] shrink-0 px-3 text-xs sm:text-sm"
+              >
+                <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                <span>Ganti PDF</span>
+              </Button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -582,7 +631,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
+            className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="flex-1">{errorMessage}</span>
@@ -601,7 +650,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
         {successInfo && (
           <div
             role="status"
-            className="flex flex-col gap-3 rounded-xl border border-accent/40 bg-accent/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="flex items-start gap-2.5 text-xs leading-relaxed text-text">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
@@ -651,7 +700,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
         {!source ? (
           <section
             aria-label="Area unggah PDF untuk dipisahkan"
-            className={`flex flex-1 flex-col items-center justify-center rounded-2xl border px-6 py-14 text-center transition-colors sm:px-10 sm:py-20 ${
+            className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-6 py-14 text-center transition-colors duration-150 sm:px-10 sm:py-20 ${
               isDragActive
                 ? 'border-accent bg-accent/[0.06]'
                 : 'border-dashed border-border bg-surface'
@@ -659,7 +708,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
           >
             <div className="mx-auto flex max-w-md flex-col items-center space-y-5">
               <div
-                className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors ${
+                className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors duration-150 ${
                   isDragActive
                     ? 'bg-accent/15 text-accent'
                     : 'bg-surface-elevated text-text-secondary'
@@ -701,7 +750,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
             {/* Split Mode & Range Selection Controls */}
             <section
               aria-label="Pengaturan pemisahan halaman"
-              className="space-y-4 rounded-2xl border border-border bg-surface p-5"
+              className="space-y-4 rounded-lg border border-border bg-surface p-5"
             >
               {/* Mode selector */}
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -868,7 +917,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
               </div>
 
               {displayedPageNumbers.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+                <div className="rounded-lg border border-dashed border-border bg-surface px-6 py-12 text-center">
                   <p className="text-sm text-text-secondary">
                     Belum ada halaman yang dipilih. Masukkan rentang halaman atau beralih ke tab
                     Semua untuk memilih halaman.
@@ -900,7 +949,7 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
             {/* Export Action Footer */}
             <section
               aria-label="Ekspor halaman terpilih"
-              className="mt-auto rounded-2xl border border-border bg-surface p-5"
+              className="mt-auto rounded-lg border border-border bg-surface p-5"
             >
               {splitMode === 'extract' ? (
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -997,11 +1046,11 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
                     aria-valuenow={exportProgress.percent}
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    className="h-2 w-full overflow-hidden rounded-full bg-base"
+                    className="h-2 w-full overflow-hidden rounded-md bg-base"
                   >
                     <div
                       style={{ width: `${exportProgress.percent}%` }}
-                      className="h-full rounded-full bg-accent transition-[width] duration-150"
+                      className="h-full rounded-md bg-accent transition-[width] duration-150"
                     />
                   </div>
                 </div>
@@ -1027,7 +1076,11 @@ export function SplitView({ onBack, onOpenExtractedDocument }: SplitViewProps) {
         onCancel={() => setIsUnsavedModalOpen(false)}
         onDiscard={() => {
           setIsUnsavedModalOpen(false);
-          onBack();
+          if (pendingLeaveTarget === 'merge' && onSwitchToMerge) {
+            onSwitchToMerge();
+          } else {
+            onBack();
+          }
         }}
         onSave={() => void runExport('save', true)}
       />

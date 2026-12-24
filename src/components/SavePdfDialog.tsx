@@ -32,14 +32,26 @@ export function SavePdfDialog({
 }: SavePdfDialogProps) {
   const [fileName, setFileName] = useState(defaultFileName);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const input = inputRef.current;
-    if (!input) return;
-    input.focus();
-    const dotIndex = input.value.toLowerCase().lastIndexOf('.pdf');
-    input.setSelectionRange(0, dotIndex > 0 ? dotIndex : input.value.length);
+    if (input) {
+      input.focus();
+      const dotIndex = input.value.toLowerCase().lastIndexOf('.pdf');
+      input.setSelectionRange(0, dotIndex > 0 ? dotIndex : input.value.length);
+    }
+
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, [isOpen]);
 
   useEffect(() => {
@@ -76,13 +88,13 @@ export function SavePdfDialog({
         aria-modal="true"
         aria-labelledby="save-pdf-dialog-title"
         onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+        className="w-full max-w-md overflow-hidden rounded-lg border border-border bg-surface-elevated shadow-floating"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div
               aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent"
             >
               <FileCheck2 className="h-4 w-4" />
             </div>
@@ -111,7 +123,7 @@ export function SavePdfDialog({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
-          <div className="space-y-1.5 rounded-xl border border-border bg-base/60 p-3.5 text-xs">
+          <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3.5 text-xs">
             <div className="flex items-center justify-between gap-3">
               <span className="text-text-secondary">Dokumen sumber</span>
               <span className="truncate font-mono-tabular text-text" title={sourceName}>
@@ -159,11 +171,11 @@ export function SavePdfDialog({
                 aria-valuenow={progress.percent}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                className="h-2 w-full overflow-hidden rounded-full bg-base"
+                className="h-2 w-full overflow-hidden rounded-md bg-base"
               >
                 <div
                   style={{ width: `${progress.percent}%` }}
-                  className="h-full rounded-full bg-accent transition-[width] duration-150"
+                  className="h-full rounded-md bg-accent transition-[width] duration-150"
                 />
               </div>
             </div>
@@ -172,7 +184,7 @@ export function SavePdfDialog({
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-error/40 bg-error/10 px-3 py-2.5 text-xs text-error"
+              className="flex items-start gap-2 rounded-lg border border-error/40 bg-error/10 px-3 py-2.5 text-xs text-error"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{errorMessage}</span>

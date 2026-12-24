@@ -25,11 +25,22 @@ export function PdfSearchBar({
   onClose,
 }: PdfSearchBarProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();
     inputRef.current?.select();
+
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, [isOpen]);
 
   if (!isOpen) {
@@ -47,13 +58,13 @@ export function PdfSearchBar({
         : '0 hasil';
 
   const navBtnClass =
-    'inline-flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-secondary';
+    'inline-flex h-9 w-9 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface hover:text-text active:bg-base disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-secondary';
 
   return (
     <div
       role="search"
       aria-label="Pencarian teks dalam PDF"
-      className="fixed top-[68px] right-4 z-30 flex w-[calc(100%-2rem)] max-w-sm items-center gap-1.5 rounded-xl border border-border bg-surface/95 px-3 py-1.5 shadow-lg backdrop-blur-sm sm:right-6"
+      className="fixed top-[68px] right-4 z-30 flex w-[calc(100%-2rem)] max-w-sm items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-3 py-1.5 shadow-floating sm:right-6"
     >
       {isSearching ? (
         <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" aria-hidden="true" />
@@ -86,7 +97,7 @@ export function PdfSearchBar({
           }
         }}
         placeholder="Cari teks di dokumen..."
-        className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-text placeholder:text-text-secondary focus:outline-none"
+        className="min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-1.5 text-sm text-text placeholder:text-text-secondary"
       />
 
       {counterLabel && (

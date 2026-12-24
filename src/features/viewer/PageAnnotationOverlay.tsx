@@ -5,7 +5,9 @@ import type {
   ImageAnnotation,
   NormalizedPoint,
   PdfAnnotation,
+  TextAlign,
   TextAnnotation,
+  TextFontFamily,
 } from '../../services/pdf';
 
 export type AnnotationTool = 'select' | 'text' | 'image' | 'highlight' | 'draw';
@@ -13,10 +15,26 @@ export type AnnotationTool = 'select' | 'text' | 'image' | 'highlight' | 'draw';
 export interface AnnotationToolSettings {
   textColor: string;
   textSize: number;
+  textFontFamily: TextFontFamily;
+  textFontWeight: 'normal' | 'bold';
+  textFontStyle: 'normal' | 'italic';
+  textAlign: TextAlign;
+  textLineHeight: number;
   highlightColor: string;
   highlightOpacity: number;
   drawColor: string;
   drawWidth: number;
+}
+
+function getCssFontFamily(family: TextFontFamily = 'sans'): string {
+  switch (family) {
+    case 'serif':
+      return 'Georgia, "Times New Roman", Times, serif';
+    case 'mono':
+      return '"Courier New", Courier, ui-monospace, monospace';
+    default:
+      return 'Helvetica, Arial, sans-serif';
+  }
 }
 
 export interface StagedImageAsset {
@@ -262,6 +280,11 @@ export function PageAnnotationOverlay({
         text: 'Teks baru',
         fontSize: toolSettings.textSize,
         color: toolSettings.textColor,
+        fontFamily: toolSettings.textFontFamily,
+        fontWeight: toolSettings.textFontWeight,
+        fontStyle: toolSettings.textFontStyle,
+        textAlign: toolSettings.textAlign,
+        lineHeight: toolSettings.textLineHeight,
       };
       onAddAnnotation(ann);
       onSelectAnnotation(ann.id);
@@ -695,8 +718,11 @@ export function PageAnnotationOverlay({
               top: `${(ann.y + dy) * 100}%`,
               color: ann.color,
               fontSize: `${ann.fontSize * scale}px`,
-              lineHeight: 1.25,
-              fontFamily: 'Helvetica, Arial, sans-serif',
+              lineHeight: ann.lineHeight ?? 1.25,
+              fontFamily: getCssFontFamily(ann.fontFamily),
+              fontWeight: ann.fontWeight ?? 'normal',
+              fontStyle: ann.fontStyle ?? 'normal',
+              textAlign: ann.textAlign ?? 'left',
             }}
             className={`absolute max-w-[90%] touch-none whitespace-pre-wrap rounded-[2px] px-1 ${
               activeTool === 'select' ? 'cursor-move' : 'pointer-events-none'

@@ -14,7 +14,9 @@
   --color-accent-ink: #111315;
   --color-info: #38bdf8;
   --color-error: #f87171;
-  --color-lavender: #a78bfa;
+
+  /* Single-tier shadow reserved for floating surfaces */
+  --shadow-floating: 0 4px 16px rgb(0 0 0 / 0.4);
 
   /* Offline-safe modern sans & monospace stacks */
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,

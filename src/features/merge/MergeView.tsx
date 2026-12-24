@@ -10,8 +10,10 @@ import {
   FilePlus2,
   FileText,
   GripVertical,
+  Layers,
   Loader2,
   Plus,
+  Scissors,
   Trash2,
   X,
 } from 'lucide-react';
@@ -31,6 +33,7 @@ import type { MergeQueueItem } from './types.ts';
 
 interface MergeViewProps {
   onBack: () => void;
+  onSwitchToSplit?: () => void;
   onOpenMergedDocument: (doc: OpenedPdfDocument) => void;
 }
 
@@ -64,7 +67,11 @@ function reorderItems<T>(list: T[], fromIndex: number, toIndex: number): T[] {
   return next;
 }
 
-export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
+export function MergeView({
+  onBack,
+  onSwitchToSplit,
+  onOpenMergedDocument,
+}: MergeViewProps) {
   const [items, setItems] = useState<MergeQueueItem[]>([]);
   const [outputName, setOutputName] = useState('');
   const [isOutputNameDirty, setIsOutputNameDirty] = useState(false);
@@ -73,6 +80,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [isSavedCurrentQueue, setIsSavedCurrentQueue] = useState(false);
   const [isUnsavedModalOpen, setIsUnsavedModalOpen] = useState(false);
+  const [pendingLeaveTarget, setPendingLeaveTarget] = useState<'back' | 'split'>('back');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<MergeSuccessInfo | null>(null);
 
@@ -216,13 +224,22 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
     setSuccessInfo(null);
   }
 
-  function handleRequestBack() {
+  function requestLeave(target: 'back' | 'split') {
     if (isMerging) return;
     if (isDirty) {
+      setPendingLeaveTarget(target);
       setIsUnsavedModalOpen(true);
       return;
     }
-    onBack();
+    if (target === 'split' && onSwitchToSplit) {
+      onSwitchToSplit();
+    } else {
+      onBack();
+    }
+  }
+
+  function handleRequestBack() {
+    requestLeave('back');
   }
 
   // External file drop handlers
@@ -379,7 +396,11 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
       });
 
       if (exitAfterSave) {
-        onBack();
+        if (pendingLeaveTarget === 'split' && onSwitchToSplit) {
+          onSwitchToSplit();
+        } else {
+          onBack();
+        }
       }
     } catch (error) {
       setErrorMessage(
@@ -403,8 +424,8 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
       onDrop={handleExternalDrop}
     >
       {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-border bg-base/95 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
+      <header className="sticky top-0 z-20 border-b border-border bg-surface">
+        <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -418,11 +439,10 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-base font-semibold tracking-tight text-text">
-                  Gabung PDF
+                  Gabung & Pisah PDF
                 </h1>
                 {isDirty && (
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">
-                    <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  <span className="inline-flex shrink-0 items-center rounded-md border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-xs font-medium text-accent">
                     Belum disimpan
                   </span>
                 )}
@@ -435,28 +455,59 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
             </div>
           </div>
 
-          {items.length > 0 && (
-            <div className="flex shrink-0 items-center gap-2">
-              <Button
-                variant="secondary"
-                onClick={handlePickFiles}
-                disabled={isBusy}
-                className="px-3 text-xs sm:text-sm"
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {onSwitchToSplit && (
+              <div
+                role="tablist"
+                aria-label="Mode Gabung atau Pisah PDF"
+                className="grid shrink-0 grid-cols-2 rounded-lg border border-border bg-base p-1"
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Tambah PDF</span>
-              </Button>
-              <button
-                type="button"
-                onClick={handleClearAll}
-                disabled={isBusy}
-                aria-label="Hapus semua file dari daftar"
-                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-elevated hover:text-error disabled:opacity-50"
-              >
-                Bersihkan
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={true}
+                  className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-ink"
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Gabung</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={false}
+                  disabled={isBusy}
+                  onClick={() => requestLeave('split')}
+                  className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium text-text-secondary transition-colors duration-150 hover:text-text disabled:opacity-50"
+                >
+                  <Scissors className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Pisah</span>
+                </button>
+              </div>
+            )}
+
+            {items.length > 0 && (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={handlePickFiles}
+                  disabled={isBusy}
+                  className="min-h-[38px] px-3 text-xs sm:text-sm"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Tambah PDF</span>
+                </Button>
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  disabled={isBusy}
+                  aria-label="Hapus semua file dari daftar"
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-elevated hover:text-error disabled:opacity-50"
+                >
+                  Bersihkan
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -466,7 +517,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
         {errorMessage && (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
+            className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="flex-1">{errorMessage}</span>
@@ -485,7 +536,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
         {successInfo && (
           <div
             role="status"
-            className="flex flex-col gap-3 rounded-xl border border-accent/40 bg-accent/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="flex items-start gap-2.5 text-xs leading-relaxed text-text">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
@@ -532,7 +583,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
         {items.length === 0 ? (
           <section
             aria-label="Area unggah beberapa file PDF"
-            className={`flex flex-1 flex-col items-center justify-center rounded-2xl border px-6 py-14 text-center transition-colors sm:px-10 sm:py-20 ${
+            className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-6 py-14 text-center transition-colors duration-150 sm:px-10 sm:py-20 ${
               isExternalDragActive
                 ? 'border-accent bg-accent/[0.06]'
                 : 'border-dashed border-border bg-surface'
@@ -540,7 +591,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
           >
             <div className="mx-auto flex max-w-md flex-col items-center space-y-5">
               <div
-                className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors ${
+                className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors duration-150 ${
                   isExternalDragActive
                     ? 'bg-accent/15 text-accent'
                     : 'bg-surface-elevated text-text-secondary'
@@ -583,7 +634,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
           <>
             {/* Compact Dropzone Hint */}
             <div
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs transition-colors ${
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs transition-colors duration-150 ${
                 isExternalDragActive
                   ? 'border-accent bg-accent/[0.08] text-text'
                   : 'border-dashed border-border bg-surface/60 text-text-secondary'
@@ -616,7 +667,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
                 </span>
               </div>
 
-              <ol className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+              <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
                 {items.map((item, index) => {
                   const isDragging = draggingId === item.id;
                   const isDragOver = dragOverId === item.id && draggingId !== item.id;
@@ -647,7 +698,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
                         </span>
 
                         <FileText
-                          className="h-4 w-4 shrink-0 text-info"
+                          className="h-4 w-4 shrink-0 text-text-secondary"
                           aria-hidden="true"
                         />
 
@@ -713,7 +764,7 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
             {/* Output Settings & Actions */}
             <section
               aria-label="Pengaturan dan ekspor hasil gabungan"
-              className="mt-auto rounded-2xl border border-border bg-surface p-5"
+              className="mt-auto rounded-lg border border-border bg-surface p-5"
             >
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -778,11 +829,11 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
                     aria-valuenow={exportProgress.percent}
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    className="h-2 w-full overflow-hidden rounded-full bg-base"
+                    className="h-2 w-full overflow-hidden rounded-md bg-base"
                   >
                     <div
                       style={{ width: `${exportProgress.percent}%` }}
-                      className="h-full rounded-full bg-accent transition-[width] duration-150"
+                      className="h-full rounded-md bg-accent transition-[width] duration-150"
                     />
                   </div>
                 </div>
@@ -804,7 +855,11 @@ export function MergeView({ onBack, onOpenMergedDocument }: MergeViewProps) {
         onCancel={() => setIsUnsavedModalOpen(false)}
         onDiscard={() => {
           setIsUnsavedModalOpen(false);
-          onBack();
+          if (pendingLeaveTarget === 'split' && onSwitchToSplit) {
+            onSwitchToSplit();
+          } else {
+            onBack();
+          }
         }}
         onSave={() => void runMerge('save', true)}
       />

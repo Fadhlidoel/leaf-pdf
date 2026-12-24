@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AlertTriangle, Download, Loader2, LogOut, X } from 'lucide-react';
 import { Button } from './Button.tsx';
 
@@ -29,6 +29,24 @@ export function UnsavedChangesModal({
   onDiscard,
   onSave,
 }: UnsavedChangesModalProps) {
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    cancelBtnRef.current?.focus();
+
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
     function handleKeyDown(event: KeyboardEvent) {
@@ -58,13 +76,13 @@ export function UnsavedChangesModal({
         aria-labelledby="unsaved-modal-title"
         aria-describedby="unsaved-modal-desc"
         onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
+        className="w-full max-w-md overflow-hidden rounded-lg border border-border bg-surface-elevated shadow-floating"
       >
         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="flex items-start gap-3">
             <div
               aria-hidden="true"
-              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-error/15 text-error"
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-error/15 text-error"
             >
               <AlertTriangle className="h-4 w-4" />
             </div>
@@ -102,14 +120,15 @@ export function UnsavedChangesModal({
         )}
 
         <div className="flex flex-col-reverse gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-end">
-          <Button
-            variant="secondary"
+          <button
+            ref={cancelBtnRef}
+            type="button"
             disabled={isSaving}
             onClick={onCancel}
-            className="w-full sm:w-auto"
+            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border bg-base px-4 py-2 text-sm font-medium text-text transition-colors duration-150 hover:bg-surface-elevated active:bg-border/60 disabled:opacity-60 sm:w-auto"
           >
             Batal
-          </Button>
+          </button>
 
           <button
             type="button"

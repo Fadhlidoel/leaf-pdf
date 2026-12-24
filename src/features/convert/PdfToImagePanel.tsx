@@ -489,7 +489,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
       {errorMessage && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
+          className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{errorMessage}</span>
@@ -508,7 +508,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
       {successInfo && (
         <div
           role="status"
-          className="flex items-start justify-between gap-3 rounded-xl border border-accent/40 bg-accent/10 px-4 py-3.5"
+          className="flex items-start justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-3.5"
         >
           <div className="flex items-start gap-2.5 text-xs leading-relaxed text-text">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
@@ -532,7 +532,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
       {!source ? (
         <section
           aria-label="Area unggah PDF untuk dikonversi ke gambar"
-          className={`flex flex-1 flex-col items-center justify-center rounded-2xl border px-6 py-14 text-center transition-colors sm:px-10 sm:py-20 ${
+          className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-6 py-14 text-center transition-colors duration-150 sm:px-10 sm:py-20 ${
             isDragActive
               ? 'border-accent bg-accent/[0.06]'
               : 'border-dashed border-border bg-surface'
@@ -540,7 +540,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
         >
           <div className="mx-auto flex max-w-md flex-col items-center space-y-5">
             <div
-              className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors ${
+              className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors duration-150 ${
                 isDragActive
                   ? 'bg-accent/15 text-accent'
                   : 'bg-surface-elevated text-text-secondary'
@@ -576,7 +576,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
       ) : (
         <>
           {/* Source bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-text">{source.file.name}</p>
               <p className="font-mono-tabular text-xs text-text-secondary">
@@ -597,7 +597,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
           {/* Output Options */}
           <section
             aria-label="Pengaturan ekspor gambar"
-            className="space-y-4 rounded-2xl border border-border bg-surface p-5"
+            className="space-y-4 rounded-lg border border-border bg-surface p-5"
           >
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               {/* Format */}
@@ -619,7 +619,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
                     }`}
                   >
                     <span className="text-xs font-medium">PNG</span>
-                    <span className="text-[10px] text-text-secondary">Tajam / Lossless</span>
+                    <span className="text-xs text-text-secondary">Tajam / Lossless</span>
                   </button>
                   <button
                     type="button"
@@ -636,7 +636,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
                     }`}
                   >
                     <span className="text-xs font-medium">JPEG</span>
-                    <span className="text-[10px] text-text-secondary">Ukuran ringan</span>
+                    <span className="text-xs text-text-secondary">Ukuran ringan</span>
                   </button>
                 </div>
               </div>
@@ -664,7 +664,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
                       }`}
                     >
                       <span className="text-xs font-medium">{opt.label}</span>
-                      <span className="font-mono-tabular text-[10px] text-text-secondary">
+                      <span className="font-mono-tabular text-xs text-text-secondary">
                         {opt.hint}
                       </span>
                     </button>
@@ -826,7 +826,7 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
           {/* Batch Export Footer */}
           <section
             aria-label="Ekspor batch gambar"
-            className="mt-auto rounded-2xl border border-border bg-surface p-5"
+            className="mt-auto rounded-lg border border-border bg-surface p-5"
           >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
@@ -892,11 +892,11 @@ export function PdfToImagePanel({ onDirtyChange, onBusyChange }: PdfToImagePanel
                   aria-valuenow={batchProgress.percent}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  className="h-2 w-full overflow-hidden rounded-full bg-base"
+                  className="h-2 w-full overflow-hidden rounded-md bg-base"
                 >
                   <div
                     style={{ width: `${batchProgress.percent}%` }}
-                    className="h-full rounded-full bg-accent transition-[width] duration-150"
+                    className="h-full rounded-md bg-accent transition-[width] duration-150"
                   />
                 </div>
               </div>

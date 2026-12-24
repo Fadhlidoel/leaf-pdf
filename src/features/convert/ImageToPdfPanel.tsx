@@ -450,7 +450,7 @@ export function ImageToPdfPanel({
       {errorMessage && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
+          className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
         >
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="flex-1">{errorMessage}</span>
@@ -469,7 +469,7 @@ export function ImageToPdfPanel({
       {successInfo && (
         <div
           role="status"
-          className="flex flex-col gap-3 rounded-xl border border-accent/40 bg-accent/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex items-start gap-2.5 text-xs leading-relaxed text-text">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
@@ -516,7 +516,7 @@ export function ImageToPdfPanel({
       {items.length === 0 ? (
         <section
           aria-label="Area unggah gambar untuk dikonversi ke PDF"
-          className={`flex flex-1 flex-col items-center justify-center rounded-2xl border px-6 py-14 text-center transition-colors sm:px-10 sm:py-20 ${
+          className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-6 py-14 text-center transition-colors duration-150 sm:px-10 sm:py-20 ${
             isExternalDragActive
               ? 'border-accent bg-accent/[0.06]'
               : 'border-dashed border-border bg-surface'
@@ -524,7 +524,7 @@ export function ImageToPdfPanel({
         >
           <div className="mx-auto flex max-w-md flex-col items-center space-y-5">
             <div
-              className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors ${
+              className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors duration-150 ${
                 isExternalDragActive
                   ? 'bg-accent/15 text-accent'
                   : 'bg-surface-elevated text-text-secondary'
@@ -560,7 +560,7 @@ export function ImageToPdfPanel({
       ) : (
         <>
           {/* Action bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border bg-surface/60 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border bg-surface/60 px-4 py-3 text-xs">
             <span className="flex items-center gap-2 text-text-secondary">
               {isImporting ? (
                 <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
@@ -598,7 +598,7 @@ export function ImageToPdfPanel({
           {/* Layout & Orientation Settings */}
           <section
             aria-label="Pengaturan halaman PDF"
-            className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-surface p-5 md:grid-cols-3"
+            className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-surface p-5 md:grid-cols-3"
           >
             {/* Page size */}
             <div className="space-y-2">
@@ -622,7 +622,7 @@ export function ImageToPdfPanel({
                     }`}
                   >
                     <span className="text-xs font-medium">{opt.label}</span>
-                    <span className="text-[10px] text-text-secondary">{opt.hint}</span>
+                    <span className="text-xs text-text-secondary">{opt.hint}</span>
                   </button>
                 ))}
               </div>
@@ -677,7 +677,7 @@ export function ImageToPdfPanel({
                     }`}
                   >
                     <span className="truncate">{opt.label}</span>
-                    <span className="shrink-0 font-mono-tabular text-[10px] text-text-secondary">
+                    <span className="shrink-0 font-mono-tabular text-xs text-text-secondary">
                       {opt.hint}
                     </span>
                   </button>
@@ -697,7 +697,7 @@ export function ImageToPdfPanel({
               </span>
             </div>
 
-            <ol className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface">
+            <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
               {items.map((item, index) => {
                 const isDragging = draggingId === item.id;
                 const isDragOver = dragOverId === item.id && draggingId !== item.id;
@@ -789,7 +789,7 @@ export function ImageToPdfPanel({
           {/* Output Name & Export Actions */}
           <section
             aria-label="Ekspor gambar ke PDF"
-            className="mt-auto rounded-2xl border border-border bg-surface p-5"
+            className="mt-auto rounded-lg border border-border bg-surface p-5"
           >
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0 flex-1 space-y-1.5">
@@ -854,11 +854,11 @@ export function ImageToPdfPanel({
                   aria-valuenow={exportProgress.percent}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  className="h-2 w-full overflow-hidden rounded-full bg-base"
+                  className="h-2 w-full overflow-hidden rounded-md bg-base"
                 >
                   <div
                     style={{ width: `${exportProgress.percent}%` }}
-                    className="h-full rounded-full bg-accent transition-[width] duration-150"
+                    className="h-full rounded-md bg-accent transition-[width] duration-150"
                   />
                 </div>
               </div>

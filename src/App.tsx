@@ -1,35 +1,102 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { fileService } from './services/file';
 import { inspectPdfBytes, validatePdfFile } from './services/pdf';
-import { HomeView, type OpenedPdfDocument } from './features/home';
+import { recordRecentFile } from './services/recentFiles';
+import { loadAppSettings, saveAppSettings, type AppSettings } from './services/settings';
+import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './features/home';
 import { ConvertView, type ConvertDirection } from './features/convert';
 import { MergeView } from './features/merge';
 import { SplitView } from './features/split';
-import { PdfViewer } from './features/viewer';
+import {
+  PdfViewer,
+  WorkspaceTabBar,
+  type PdfViewerHandle,
+  type WorkspaceTabDescriptor,
+} from './features/viewer';
 
-type ActiveView =
+interface WorkspaceTab {
+  id: string;
+  document: OpenedPdfDocument;
+  initialMode: ViewerLaunchMode;
+  isDirty: boolean;
+}
+
+type ActiveRoute =
   | { type: 'home' }
+  | { type: 'workspace' }
   | { type: 'merge' }
   | { type: 'split' }
-  | { type: 'convert'; direction: ConvertDirection }
-  | { type: 'viewer'; document: OpenedPdfDocument };
+  | { type: 'convert'; direction: ConvertDirection };
+
+function createTabId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `tab-${crypto.randomUUID()}`;
+  }
+  return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 function App() {
-  const [activeView, setActiveView] = useState<ActiveView>({ type: 'home' });
-  const [documentSessionId, setDocumentSessionId] = useState(0);
-  const [isOpeningAnother, setIsOpeningAnother] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(() => loadAppSettings());
+  const [route, setRoute] = useState<ActiveRoute>({ type: 'home' });
+  const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [isOpeningTab, setIsOpeningTab] = useState(false);
   const [viewerError, setViewerError] = useState<string | null>(null);
 
-  function openDocumentSession(doc: OpenedPdfDocument) {
-    setViewerError(null);
-    setActiveView({ type: 'viewer', document: doc });
-    setDocumentSessionId((id) => id + 1);
-  }
+  const viewerHandlesRef = useRef<Map<string, PdfViewerHandle>>(new Map());
 
-  async function handleOpenAnother() {
-    if (isOpeningAnother) return;
+  const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveAppSettings(next);
+      return next;
+    });
+  }, []);
+
+  const persistRecentDocument = useCallback(
+    (doc: OpenedPdfDocument) => {
+      void recordRecentFile(
+        {
+          name: doc.name,
+          size: doc.size,
+          numPages: doc.numPages,
+          data: doc.data,
+        },
+        settings.storeRecentCopies,
+      ).catch(() => {
+        // Storage failures should never interrupt opening or saving a document.
+      });
+    },
+    [settings.storeRecentCopies],
+  );
+
+  const openDocumentInTab = useCallback(
+    (doc: OpenedPdfDocument, mode: ViewerLaunchMode = 'view') => {
+      setViewerError(null);
+      persistRecentDocument(doc);
+      const resolvedMode: ViewerLaunchMode =
+        mode === 'edit' && settings.openAnnotationPanelOnEdit ? 'edit' : mode;
+      const newTabId = createTabId();
+
+      setTabs((prev) => [
+        ...prev,
+        {
+          id: newTabId,
+          document: doc,
+          initialMode: resolvedMode,
+          isDirty: false,
+        },
+      ]);
+      setActiveTabId(newTabId);
+      setRoute({ type: 'workspace' });
+    },
+    [persistRecentDocument, settings.openAnnotationPanelOnEdit],
+  );
+
+  const handleOpenNewTab = useCallback(async () => {
+    if (isOpeningTab) return;
     setViewerError(null);
-    setIsOpeningAnother(true);
+    setIsOpeningTab(true);
 
     try {
       const files = await fileService.openFiles({
@@ -46,74 +113,180 @@ function App() {
       }
 
       const info = await inspectPdfBytes(file.data);
-      openDocumentSession({
-        name: file.name,
-        size: file.size,
-        numPages: info.numPages,
-        title: info.title,
-        data: file.data,
-      });
+      openDocumentInTab(
+        {
+          name: file.name,
+          size: file.size,
+          numPages: info.numPages,
+          title: info.title,
+          data: file.data,
+        },
+        'view',
+      );
     } catch {
-      setViewerError('Dokumen yang dipilih tidak dapat dibaca. File mungkin rusak atau dilindungi kata sandi.');
+      setViewerError(
+        'Dokumen yang dipilih tidak dapat dibaca. File mungkin rusak atau dilindungi kata sandi.',
+      );
     } finally {
-      setIsOpeningAnother(false);
+      setIsOpeningTab(false);
     }
-  }
+  }, [isOpeningTab, openDocumentInTab]);
 
-  if (activeView.type === 'viewer') {
-    return (
-      <PdfViewer
-        key={documentSessionId}
-        document={activeView.document}
-        onClose={() => {
-          setViewerError(null);
-          setActiveView({ type: 'home' });
-        }}
-        onOpenAnother={handleOpenAnother}
-        isOpeningAnother={isOpeningAnother}
-        externalError={viewerError}
-        onDismissExternalError={() => setViewerError(null)}
-      />
-    );
-  }
+  const forceCloseTab = useCallback((tabId: string) => {
+    viewerHandlesRef.current.delete(tabId);
+    setTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tabId);
+      const next = prev.filter((t) => t.id !== tabId);
 
-  if (activeView.type === 'merge') {
-    return (
-      <MergeView
-        onBack={() => setActiveView({ type: 'home' })}
-        onOpenMergedDocument={openDocumentSession}
-      />
-    );
-  }
+      if (next.length === 0) {
+        setActiveTabId(null);
+        setRoute({ type: 'home' });
+      } else {
+        setActiveTabId((curr) => {
+          if (curr !== tabId) return curr;
+          const fallback = next[Math.min(idx, next.length - 1)] ?? next[0];
+          return fallback.id;
+        });
+      }
 
-  if (activeView.type === 'split') {
-    return (
-      <SplitView
-        onBack={() => setActiveView({ type: 'home' })}
-        onOpenExtractedDocument={openDocumentSession}
-      />
-    );
-  }
+      return next;
+    });
+  }, []);
 
-  if (activeView.type === 'convert') {
-    return (
-      <ConvertView
-        initialDirection={activeView.direction}
-        onBack={() => setActiveView({ type: 'home' })}
-        onOpenConvertedDocument={openDocumentSession}
-      />
+  const handleRequestCloseTab = useCallback(
+    (tabId: string) => {
+      const tab = tabs.find((t) => t.id === tabId);
+      if (!tab) return;
+
+      if (tab.isDirty) {
+        setActiveTabId(tabId);
+        setRoute({ type: 'workspace' });
+        const handle = viewerHandlesRef.current.get(tabId);
+        if (handle) {
+          handle.requestClose();
+          return;
+        }
+      }
+
+      forceCloseTab(tabId);
+    },
+    [forceCloseTab, tabs],
+  );
+
+  const handleTabDirtyChange = useCallback((tabId: string, isDirty: boolean) => {
+    setTabs((prev) =>
+      prev.map((tab) => (tab.id === tabId && tab.isDirty !== isDirty ? { ...tab, isDirty } : tab)),
     );
-  }
+  }, []);
+
+  const tabDescriptors: WorkspaceTabDescriptor[] = tabs.map((tab) => ({
+    id: tab.id,
+    name: tab.document.name,
+    isDirty: tab.isDirty,
+  }));
+
+  const isWorkspaceVisible = route.type === 'workspace' && tabs.length > 0;
+  const resolvedActiveTabId =
+    activeTabId && tabs.some((t) => t.id === activeTabId)
+      ? activeTabId
+      : (tabs[tabs.length - 1]?.id ?? null);
 
   return (
-    <HomeView
-      onOpenDocument={openDocumentSession}
-      onOpenMerge={() => setActiveView({ type: 'merge' })}
-      onOpenSplit={() => setActiveView({ type: 'split' })}
-      onOpenConvert={(direction = 'image-to-pdf') =>
-        setActiveView({ type: 'convert', direction })
-      }
-    />
+    <>
+      {/* Keep open workspace tabs mounted so switching tabs or tools preserves unsaved edits */}
+      {tabs.length > 0 && resolvedActiveTabId && (
+        <div className={isWorkspaceVisible ? 'flex h-screen flex-col bg-base text-text' : 'hidden'}>
+          <WorkspaceTabBar
+            tabs={tabDescriptors}
+            activeTabId={resolvedActiveTabId}
+            isOpeningTab={isOpeningTab}
+            onGoHome={() => setRoute({ type: 'home' })}
+            onSelectTab={(id) => {
+              setViewerError(null);
+              setActiveTabId(id);
+            }}
+            onCloseTab={handleRequestCloseTab}
+            onOpenNewTab={() => void handleOpenNewTab()}
+          />
+
+          {tabs.map((tab) => {
+            const isTabActive = isWorkspaceVisible && tab.id === resolvedActiveTabId;
+            return (
+              <div
+                key={tab.id}
+                className={isTabActive ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+              >
+                <PdfViewer
+                  ref={(handle) => {
+                    if (handle) viewerHandlesRef.current.set(tab.id, handle);
+                    else viewerHandlesRef.current.delete(tab.id);
+                  }}
+                  document={tab.document}
+                  isActive={isTabActive}
+                  initialMode={tab.initialMode}
+                  initialZoomMode={settings.defaultZoomMode}
+                  onClose={() => forceCloseTab(tab.id)}
+                  onOpenAnother={() => void handleOpenNewTab()}
+                  onOpenConvert={() => setRoute({ type: 'convert', direction: 'image-to-pdf' })}
+                  onOpenMergeSplit={() => setRoute({ type: 'merge' })}
+                  onDirtyChange={(dirty) => handleTabDirtyChange(tab.id, dirty)}
+                  onDocumentSaved={persistRecentDocument}
+                  externalError={isTabActive ? viewerError : null}
+                  onDismissExternalError={() => setViewerError(null)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {route.type === 'merge' && (
+        <MergeView
+          onBack={() =>
+            setRoute(tabs.length > 0 ? { type: 'workspace' } : { type: 'home' })
+          }
+          onSwitchToSplit={() => setRoute({ type: 'split' })}
+          onOpenMergedDocument={(doc) => openDocumentInTab(doc, 'view')}
+        />
+      )}
+
+      {route.type === 'split' && (
+        <SplitView
+          onBack={() =>
+            setRoute(tabs.length > 0 ? { type: 'workspace' } : { type: 'home' })
+          }
+          onSwitchToMerge={() => setRoute({ type: 'merge' })}
+          onOpenExtractedDocument={(doc) => openDocumentInTab(doc, 'view')}
+        />
+      )}
+
+      {route.type === 'convert' && (
+        <ConvertView
+          initialDirection={route.direction}
+          onBack={() =>
+            setRoute(tabs.length > 0 ? { type: 'workspace' } : { type: 'home' })
+          }
+          onOpenConvertedDocument={(doc) => openDocumentInTab(doc, 'view')}
+        />
+      )}
+
+      {route.type === 'home' && (
+        <HomeView
+          settings={settings}
+          openTabsCount={tabs.length}
+          onReturnToWorkspace={
+            tabs.length > 0 ? () => setRoute({ type: 'workspace' }) : undefined
+          }
+          onUpdateSettings={handleUpdateSettings}
+          onOpenDocument={openDocumentInTab}
+          onOpenMerge={() => setRoute({ type: 'merge' })}
+          onOpenSplit={() => setRoute({ type: 'split' })}
+          onOpenConvert={(direction = 'image-to-pdf') =>
+            setRoute({ type: 'convert', direction })
+          }
+        />
+      )}
+    </>
   );
 }
 

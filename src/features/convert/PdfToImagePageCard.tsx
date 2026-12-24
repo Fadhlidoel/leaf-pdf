@@ -161,7 +161,7 @@ export const PdfToImagePageCard = memo(function PdfToImagePageCard({
     <div
       ref={handleContainerRef}
       data-convert-page={pageNumber}
-      className={`flex flex-col rounded-xl border transition-colors ${
+      className={`flex flex-col rounded-lg border transition-colors duration-150 ${
         isSelected
           ? 'border-accent bg-accent/[0.06]'
           : 'border-border bg-surface hover:border-text-secondary/50'
@@ -192,7 +192,7 @@ export const PdfToImagePageCard = memo(function PdfToImagePageCard({
         <div className="flex h-[184px] w-full items-center justify-center">
           <div
             style={{ width: `${fitted.width}px`, height: `${fitted.height}px` }}
-            className="relative overflow-hidden rounded border border-border bg-base shadow-sm"
+            className="relative overflow-hidden rounded-md border border-border bg-base"
           >
             {isInRenderWindow && (
               <canvas

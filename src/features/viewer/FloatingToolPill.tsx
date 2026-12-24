@@ -1,0 +1,212 @@
+import {
+  ChevronDown,
+  ChevronUp,
+  Highlighter,
+  ImagePlus,
+  LayoutGrid,
+  MousePointer2,
+  PenTool,
+  Redo2,
+  RotateCcw,
+  RotateCw,
+  Type,
+  Undo2,
+} from 'lucide-react';
+import type { AnnotationTool } from './PageAnnotationOverlay.tsx';
+import type { WorkspaceFeatureMode } from './WorkspaceFeatureBar.tsx';
+
+interface FloatingToolPillProps {
+  activeFeature: WorkspaceFeatureMode;
+  activeTool: AnnotationTool;
+  isOrganizeMode: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  isSaving: boolean;
+  isCollapsed: boolean;
+  onToggleCollapse: () => void;
+  onSelectTool: (tool: AnnotationTool) => void;
+  onToggleOrganize: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onRotateCurrentPage: (delta: 90 | -90) => void;
+}
+
+const EDIT_TOOLS: Array<{
+  id: AnnotationTool;
+  label: string;
+  icon: typeof MousePointer2;
+}> = [
+  { id: 'select', label: 'Pilih', icon: MousePointer2 },
+  { id: 'text', label: 'Teks', icon: Type },
+  { id: 'image', label: 'Gambar', icon: ImagePlus },
+  { id: 'highlight', label: 'Sorot', icon: Highlighter },
+  { id: 'draw', label: 'Gambar bebas', icon: PenTool },
+];
+
+export function FloatingToolPill({
+  activeFeature,
+  activeTool,
+  isOrganizeMode,
+  canUndo,
+  canRedo,
+  isSaving,
+  isCollapsed,
+  onToggleCollapse,
+  onSelectTool,
+  onToggleOrganize,
+  onUndo,
+  onRedo,
+  onRotateCurrentPage,
+}: FloatingToolPillProps) {
+  if (isCollapsed) {
+    return (
+      <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2">
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-expanded={false}
+          aria-label="Tampilkan bilah alat"
+          className="pointer-events-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-3 text-[13px] font-medium text-text-secondary shadow-floating transition-colors duration-150 hover:text-text"
+        >
+          <span>Alat {activeFeature === 'edit' ? 'Edit' : 'Lihat'}</span>
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+
+  const toolBtnBase =
+    'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors duration-150 disabled:opacity-35';
+  const iconBtnBase =
+    'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface hover:text-text active:bg-base disabled:opacity-35';
+
+  return (
+    <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex justify-center">
+      <div
+        role="toolbar"
+        aria-label={activeFeature === 'edit' ? 'Alat edit PDF' : 'Alat lihat PDF'}
+        className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface-elevated px-1.5 py-1 shadow-floating"
+      >
+        {activeFeature === 'edit' ? (
+          <>
+            {EDIT_TOOLS.map((tool) => {
+              const Icon = tool.icon;
+              const isActive = !isOrganizeMode && activeTool === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  aria-label={tool.label}
+                  title={tool.label}
+                  onClick={() => onSelectTool(tool.id)}
+                  className={`${toolBtnBase} ${
+                    isActive
+                      ? 'bg-surface text-accent'
+                      : 'text-text-secondary hover:bg-surface hover:text-text active:bg-base'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="hidden md:inline">{tool.label}</span>
+                </button>
+              );
+            })}
+
+            <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo || isSaving}
+              aria-label="Urungkan perubahan"
+              title="Undo (Ctrl+Z)"
+              className={iconBtnBase}
+            >
+              <Undo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onRedo}
+              disabled={!canRedo || isSaving}
+              aria-label="Ulangi perubahan"
+              title="Redo (Ctrl+Y)"
+              className={iconBtnBase}
+            >
+              <Redo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+
+            <button
+              type="button"
+              aria-pressed={isOrganizeMode}
+              onClick={onToggleOrganize}
+              aria-label={isOrganizeMode ? 'Kembali ke kanvas dokumen' : 'Buka grid atur halaman'}
+              title="Atur halaman"
+              className={`${toolBtnBase} ${
+                isOrganizeMode
+                  ? 'bg-surface text-accent'
+                  : 'text-text-secondary hover:bg-surface hover:text-text active:bg-base'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="hidden xl:inline">Atur halaman</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-pressed={isOrganizeMode}
+              onClick={onToggleOrganize}
+              aria-label={isOrganizeMode ? 'Kembali ke mode baca' : 'Buka grid halaman'}
+              title="Grid halaman"
+              className={`${toolBtnBase} ${
+                isOrganizeMode
+                  ? 'bg-surface text-accent'
+                  : 'text-text-secondary hover:bg-surface hover:text-text active:bg-base'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Grid halaman</span>
+            </button>
+
+            <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+
+            <button
+              type="button"
+              onClick={() => onRotateCurrentPage(-90)}
+              aria-label="Putar halaman saat ini ke kiri 90 derajat"
+              title="Putar kiri 90°"
+              className={iconBtnBase}
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onRotateCurrentPage(90)}
+              aria-label="Putar halaman saat ini ke kanan 90 derajat"
+              title="Putar kanan 90°"
+              className={iconBtnBase}
+            >
+              <RotateCw className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </>
+        )}
+
+        <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />
+
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-expanded={true}
+          aria-label="Sembunyikan bilah alat"
+          title="Sembunyikan bilah alat"
+          className={iconBtnBase}
+        >
+          <ChevronUp className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}

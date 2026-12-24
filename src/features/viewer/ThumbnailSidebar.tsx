@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import { GripVertical, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, RotateCw, Trash2, X } from 'lucide-react';
 import {
   isRenderCancelledError,
   type OrganizedPageSpec,
@@ -21,6 +21,7 @@ interface ThumbnailSidebarProps {
   onSelectPage: (displayPageNumber: number) => void;
   onRotatePage: (pageId: string, delta: 90 | -90 | 180) => void;
   onDeletePage: (pageId: string) => void;
+  onMovePage: (pageId: string, direction: -1 | 1) => void;
   onReorderPages: (fromId: string, toId: string) => void;
 }
 
@@ -34,11 +35,14 @@ interface ThumbnailItemProps {
   isActive: boolean;
   isInRenderWindow: boolean;
   canDelete: boolean;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
   isDragging: boolean;
   isDragOver: boolean;
   onSelect: (displayPageNumber: number) => void;
   onRotate: (pageId: string, delta: 90 | -90 | 180) => void;
   onDelete: (pageId: string) => void;
+  onMove: (pageId: string, direction: -1 | 1) => void;
   onDragStart: (pageId: string) => void;
   onDragOver: (pageId: string) => void;
   onDrop: (pageId: string) => void;
@@ -68,11 +72,14 @@ const ThumbnailItem = memo(function ThumbnailItem({
   isActive,
   isInRenderWindow,
   canDelete,
+  canMoveUp,
+  canMoveDown,
   isDragging,
   isDragOver,
   onSelect,
   onRotate,
   onDelete,
+  onMove,
   onDragStart,
   onDragOver,
   onDrop,
@@ -207,7 +214,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
       onDrop={handleDrop}
       onDragEnd={onDragEnd}
       data-thumb-id={pageId}
-      className={`group flex w-full flex-col items-center gap-1.5 rounded-xl p-2 transition-colors ${
+      className={`group flex w-full flex-col items-center gap-1.5 rounded-lg p-2 transition-colors duration-150 ${
         isActive ? 'bg-surface-elevated' : 'hover:bg-surface-elevated/60'
       } ${isDragging ? 'opacity-45' : ''} ${isDragOver ? 'ring-2 ring-accent' : ''}`}
     >
@@ -216,7 +223,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
         aria-current={isActive ? 'page' : undefined}
         aria-label={`Buka halaman ${displayPageNumber}`}
         onClick={() => onSelect(displayPageNumber)}
-        className="flex w-full flex-col items-center focus-visible:outline-none"
+        className="flex w-full flex-col items-center rounded-md"
       >
         <div
           style={{ width: `${THUMB_WIDTH}px`, height: `${thumbHeight}px` }}
@@ -245,7 +252,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
         </div>
       </button>
 
-      <div className="flex w-full items-center justify-between gap-1 px-1">
+      <div className="flex w-full items-center justify-between gap-1 px-0.5">
         <span className="flex items-center gap-1">
           <GripVertical
             aria-hidden="true"
@@ -259,17 +266,37 @@ const ThumbnailItem = memo(function ThumbnailItem({
             {displayPageNumber}
           </span>
           {rotationDelta !== 0 && (
-            <span className="font-mono-tabular text-[10px] text-accent">+{rotationDelta}°</span>
+            <span className="font-mono-tabular text-xs text-accent">+{rotationDelta}°</span>
           )}
         </span>
 
         <span className="flex items-center gap-0.5">
           <button
             type="button"
+            disabled={!canMoveUp}
+            onClick={() => onMove(pageId, -1)}
+            aria-label={`Pindahkan halaman ${displayPageNumber} ke atas`}
+            title="Pindah ke atas"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-base hover:text-text active:bg-border/60 disabled:opacity-35"
+          >
+            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={!canMoveDown}
+            onClick={() => onMove(pageId, 1)}
+            aria-label={`Pindahkan halaman ${displayPageNumber} ke bawah`}
+            title="Pindah ke bawah"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-base hover:text-text active:bg-border/60 disabled:opacity-35"
+          >
+            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             onClick={() => onRotate(pageId, 90)}
             aria-label={`Putar halaman ${displayPageNumber} 90 derajat`}
             title="Putar 90°"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-base hover:text-text"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-base hover:text-text active:bg-border/60"
           >
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -279,7 +306,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
             onClick={() => onDelete(pageId)}
             aria-label={`Hapus halaman ${displayPageNumber}`}
             title="Hapus halaman"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-error/15 hover:text-error disabled:opacity-35"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-error/15 hover:text-error active:bg-error/25 disabled:opacity-35"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -300,6 +327,7 @@ export function ThumbnailSidebar({
   onSelectPage,
   onRotatePage,
   onDeletePage,
+  onMovePage,
   onReorderPages,
 }: ThumbnailSidebarProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -480,11 +508,14 @@ export function ThumbnailSidebar({
               isActive={index + 1 === currentPage}
               isInRenderWindow={visibleThumbs.has(spec.id)}
               canDelete={canDelete}
+              canMoveUp={index > 0}
+              canMoveDown={index < pages.length - 1}
               isDragging={draggingId === spec.id}
               isDragOver={dragOverId === spec.id && draggingId !== spec.id}
               onSelect={handleSelect}
               onRotate={onRotatePage}
               onDelete={onDeletePage}
+              onMove={onMovePage}
               onDragStart={handleDragStart}
               onDragOver={handleDragOver}
               onDrop={handleDrop}
