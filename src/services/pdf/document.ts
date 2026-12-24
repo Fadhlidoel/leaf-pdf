@@ -6,6 +6,12 @@ export interface PdfPageDimensions {
   height: number;
 }
 
+export interface PdfDocumentPageMetrics {
+  pageDimensions: Record<number, PdfPageDimensions>;
+  defaultPageSize: PdfPageDimensions;
+  referencePageSize: PdfPageDimensions;
+}
+
 export interface PdfDocumentSession {
   doc: PDFDocumentProxy;
   destroy: () => Promise<void>;
@@ -41,10 +47,66 @@ export async function getPdfPageDimensions(
   pageNumber: number,
 ): Promise<PdfPageDimensions> {
   const page = await doc.getPage(pageNumber);
-  const viewport = page.getViewport({ scale: 1 });
+  try {
+    const viewport = page.getViewport({ scale: 1 });
+    return {
+      width: viewport.width,
+      height: viewport.height,
+    };
+  } finally {
+    page.cleanup();
+  }
+}
+
+const DEFAULT_FALLBACK_PAGE_SIZE: PdfPageDimensions = { width: 595, height: 842 };
+
+/**
+ * Prefetches natural (scale = 1) dimensions for pages in a document so mixed-size
+ * or merged PDFs render with accurate heights upfront and a stable fit scale.
+ */
+export async function getPdfDocumentPageMetrics(
+  doc: PDFDocumentProxy,
+  maxPrefetchPages = 200,
+): Promise<PdfDocumentPageMetrics> {
+  const pageDimensions: Record<number, PdfPageDimensions> = {};
+  const count = Math.min(doc.numPages, Math.max(0, maxPrefetchPages));
+  const batchSize = 16;
+
+  let maxWidth = 0;
+  let maxHeight = 0;
+
+  for (let start = 1; start <= count; start += batchSize) {
+    const end = Math.min(count, start + batchSize - 1);
+    const batchNumbers = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+    const results = await Promise.all(
+      batchNumbers.map(async (pageNumber) => {
+        try {
+          const dims = await getPdfPageDimensions(doc, pageNumber);
+          return { pageNumber, dims };
+        } catch {
+          return null;
+        }
+      }),
+    );
+
+    for (const item of results) {
+      if (!item) continue;
+      pageDimensions[item.pageNumber] = item.dims;
+      if (item.dims.width > maxWidth) maxWidth = item.dims.width;
+      if (item.dims.height > maxHeight) maxHeight = item.dims.height;
+    }
+  }
+
+  const defaultPageSize = pageDimensions[1] ?? DEFAULT_FALLBACK_PAGE_SIZE;
+  const referencePageSize: PdfPageDimensions =
+    maxWidth > 0 && maxHeight > 0
+      ? { width: maxWidth, height: maxHeight }
+      : defaultPageSize;
+
   return {
-    width: viewport.width,
-    height: viewport.height,
+    pageDimensions,
+    defaultPageSize,
+    referencePageSize,
   };
 }
 

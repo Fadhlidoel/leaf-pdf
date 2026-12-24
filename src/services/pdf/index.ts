@@ -3,19 +3,47 @@ import { createSamplePdf } from './sample.ts';
 import { PDF_WORKER_SRC } from './worker.ts';
 import type { PdfSmokeResult } from './types.ts';
 
+export {
+  exportAnnotatedPdf,
+  hexToPdfRgb,
+  mapVisualPointToPdf,
+  mapVisualRectToPdf,
+} from './annotate.ts';
 export { createSamplePdf } from './sample.ts';
 export {
+  getPdfDocumentPageMetrics,
   getPdfPageDimensions,
   isRenderCancelledError,
   openPdfDocument,
 } from './document.ts';
+export { runPdfExportPipeline } from './exportPipeline.ts';
 export { inspectPdfBytes } from './inspect.ts';
+export {
+  buildSuggestedMergeFileName,
+  mergePdfDocuments,
+  normalizePdfFileName,
+} from './merge.ts';
+export {
+  applyPageOrganization,
+  buildOrganizedPdfFileName,
+  createInitialPageOrder,
+  hasPageOrganizationChanges,
+  normalizeRotation,
+} from './organize.ts';
 export { searchPdfDocument } from './search.ts';
+export {
+  buildSuggestedExtractFileName,
+  extractPdfPages,
+  formatPageNumbersAsRange,
+  parsePageRangeInput,
+  splitPdfToSinglePages,
+} from './split.ts';
 export { hasPdfSignature, validatePdfFile } from './validate.ts';
 export { PDF_WORKER_SRC } from './worker.ts';
 export type {
   PDFDocumentProxy,
   PDFPageProxy,
+  PdfDocumentPageMetrics,
   PdfDocumentSession,
   PdfPageDimensions,
   RenderTask,
@@ -25,7 +53,36 @@ export type {
   PdfPageTextCache,
   PdfSearchMatch,
 } from './search.ts';
+export type {
+  DrawAnnotation,
+  HighlightAnnotation,
+  ImageAnnotation,
+  NormalizedPoint,
+  PdfAnnotation,
+  PdfMappedRect,
+  PdfPoint,
+  TextAnnotation,
+} from './annotate.ts';
+export type {
+  ExportProgress,
+  ExportStage,
+  RunPdfExportOptions,
+  RunPdfExportResult,
+} from './exportPipeline.ts';
 export type { PdfDocumentInfo, PdfSmokeResult } from './types.ts';
+export type { MergePdfResult, MergePdfSource } from './merge.ts';
+export type {
+  OrganizedPageSpec,
+  OrganizePdfResult,
+  OrganizePdfSource,
+  PageRotationDelta,
+} from './organize.ts';
+export type {
+  ExtractPdfResult,
+  PageRangeParseResult,
+  SinglePageSplitFile,
+  SplitPdfSource,
+} from './split.ts';
 export type { PdfValidationOutcome } from './validate.ts';
 
 /**

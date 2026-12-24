@@ -2,17 +2,25 @@ import { useState } from 'react';
 import { fileService } from './services/file';
 import { inspectPdfBytes, validatePdfFile } from './services/pdf';
 import { HomeView, type OpenedPdfDocument } from './features/home';
+import { MergeView } from './features/merge';
+import { SplitView } from './features/split';
 import { PdfViewer } from './features/viewer';
 
+type ActiveView =
+  | { type: 'home' }
+  | { type: 'merge' }
+  | { type: 'split' }
+  | { type: 'viewer'; document: OpenedPdfDocument };
+
 function App() {
-  const [activeDocument, setActiveDocument] = useState<OpenedPdfDocument | null>(null);
+  const [activeView, setActiveView] = useState<ActiveView>({ type: 'home' });
   const [documentSessionId, setDocumentSessionId] = useState(0);
   const [isOpeningAnother, setIsOpeningAnother] = useState(false);
   const [viewerError, setViewerError] = useState<string | null>(null);
 
   function openDocumentSession(doc: OpenedPdfDocument) {
     setViewerError(null);
-    setActiveDocument(doc);
+    setActiveView({ type: 'viewer', document: doc });
     setDocumentSessionId((id) => id + 1);
   }
 
@@ -50,14 +58,14 @@ function App() {
     }
   }
 
-  if (activeDocument) {
+  if (activeView.type === 'viewer') {
     return (
       <PdfViewer
         key={documentSessionId}
-        document={activeDocument}
+        document={activeView.document}
         onClose={() => {
           setViewerError(null);
-          setActiveDocument(null);
+          setActiveView({ type: 'home' });
         }}
         onOpenAnother={handleOpenAnother}
         isOpeningAnother={isOpeningAnother}
@@ -67,7 +75,31 @@ function App() {
     );
   }
 
-  return <HomeView onOpenDocument={openDocumentSession} />;
+  if (activeView.type === 'merge') {
+    return (
+      <MergeView
+        onBack={() => setActiveView({ type: 'home' })}
+        onOpenMergedDocument={openDocumentSession}
+      />
+    );
+  }
+
+  if (activeView.type === 'split') {
+    return (
+      <SplitView
+        onBack={() => setActiveView({ type: 'home' })}
+        onOpenExtractedDocument={openDocumentSession}
+      />
+    );
+  }
+
+  return (
+    <HomeView
+      onOpenDocument={openDocumentSession}
+      onOpenMerge={() => setActiveView({ type: 'merge' })}
+      onOpenSplit={() => setActiveView({ type: 'split' })}
+    />
+  );
 }
 
 export default App;

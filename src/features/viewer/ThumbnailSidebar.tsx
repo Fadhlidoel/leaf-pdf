@@ -1,7 +1,9 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { GripVertical, RotateCw, Trash2, X } from 'lucide-react';
 import {
   isRenderCancelledError,
+  type OrganizedPageSpec,
+  type PageRotationDelta,
   type PDFDocumentProxy,
   type PDFPageProxy,
   type PdfPageDimensions,
@@ -10,23 +12,38 @@ import {
 
 interface ThumbnailSidebarProps {
   pdfDoc: PDFDocumentProxy;
-  numPages: number;
+  pages: OrganizedPageSpec[];
   currentPage: number;
   defaultPageSize: PdfPageDimensions;
   pageDimensions: Record<number, PdfPageDimensions>;
   isOpen: boolean;
   onCloseMobile: () => void;
-  onSelectPage: (pageNumber: number) => void;
+  onSelectPage: (displayPageNumber: number) => void;
+  onRotatePage: (pageId: string, delta: 90 | -90 | 180) => void;
+  onDeletePage: (pageId: string) => void;
+  onReorderPages: (fromId: string, toId: string) => void;
 }
 
 interface ThumbnailItemProps {
   pdfDoc: PDFDocumentProxy;
-  pageNumber: number;
+  pageId: string;
+  displayPageNumber: number;
+  sourcePageNumber: number;
+  rotationDelta: PageRotationDelta;
   dimensions: PdfPageDimensions;
   isActive: boolean;
   isInRenderWindow: boolean;
-  onSelect: (pageNumber: number) => void;
-  registerElement: (pageNumber: number, el: HTMLButtonElement | null) => void;
+  canDelete: boolean;
+  isDragging: boolean;
+  isDragOver: boolean;
+  onSelect: (displayPageNumber: number) => void;
+  onRotate: (pageId: string, delta: 90 | -90 | 180) => void;
+  onDelete: (pageId: string) => void;
+  onDragStart: (pageId: string) => void;
+  onDragOver: (pageId: string) => void;
+  onDrop: (pageId: string) => void;
+  onDragEnd: () => void;
+  registerElement: (pageId: string, el: HTMLDivElement | null) => void;
 }
 
 const THUMB_WIDTH = 128;
@@ -43,11 +60,23 @@ function releaseCanvas(canvas: HTMLCanvasElement | null) {
 
 const ThumbnailItem = memo(function ThumbnailItem({
   pdfDoc,
-  pageNumber,
+  pageId,
+  displayPageNumber,
+  sourcePageNumber,
+  rotationDelta,
   dimensions,
   isActive,
   isInRenderWindow,
+  canDelete,
+  isDragging,
+  isDragOver,
   onSelect,
+  onRotate,
+  onDelete,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
   registerElement,
 }: ThumbnailItemProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -55,7 +84,10 @@ const ThumbnailItem = memo(function ThumbnailItem({
   const pageProxyRef = useRef<PDFPageProxy | null>(null);
   const [isRendered, setIsRendered] = useState(false);
 
-  const aspectRatio = dimensions.width > 0 ? dimensions.height / dimensions.width : 1.414;
+  const isQuarterTurn = rotationDelta === 90 || rotationDelta === 270;
+  const effW = isQuarterTurn ? dimensions.height : dimensions.width;
+  const effH = isQuarterTurn ? dimensions.width : dimensions.height;
+  const aspectRatio = effW > 0 ? effH / effW : 1.414;
   const thumbHeight = Math.max(48, Math.round(THUMB_WIDTH * aspectRatio));
 
   useEffect(() => {
@@ -90,7 +122,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
 
     async function renderThumb() {
       try {
-        const page = await pdfDoc.getPage(pageNumber);
+        const page = await pdfDoc.getPage(sourcePageNumber);
         if (isDisposed) {
           page.cleanup();
           return;
@@ -100,9 +132,10 @@ const ThumbnailItem = memo(function ThumbnailItem({
         const canvas = canvasRef.current;
         if (!canvas || isDisposed) return;
 
-        const baseViewport = page.getViewport({ scale: 1 });
+        const targetRotation = (page.rotate + rotationDelta) % 360;
+        const baseViewport = page.getViewport({ scale: 1, rotation: targetRotation });
         const thumbScale = THUMB_WIDTH / Math.max(1, baseViewport.width);
-        const viewport = page.getViewport({ scale: thumbScale });
+        const viewport = page.getViewport({ scale: thumbScale, rotation: targetRotation });
         const dpr = Math.min(window.devicePixelRatio || 1, THUMB_MAX_DPR);
 
         canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
@@ -137,76 +170,147 @@ const ThumbnailItem = memo(function ThumbnailItem({
       isDisposed = true;
       cancelAndRelease();
     };
-  }, [pdfDoc, pageNumber, isInRenderWindow]);
+  }, [pdfDoc, sourcePageNumber, rotationDelta, isInRenderWindow]);
+
+  const handleContainerRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      registerElement(pageId, el);
+    },
+    [pageId, registerElement],
+  );
+
+  function handleDragStart(event: DragEvent<HTMLDivElement>) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', pageId);
+    onDragStart(pageId);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    onDragOver(pageId);
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    onDrop(pageId);
+  }
 
   const showCanvas = isInRenderWindow && isRendered;
 
   return (
-    <button
-      ref={(el) => registerElement(pageNumber, el)}
-      type="button"
-      data-thumb-page={pageNumber}
-      aria-current={isActive ? 'page' : undefined}
-      aria-label={`Buka halaman ${pageNumber}`}
-      onClick={() => onSelect(pageNumber)}
-      className={`group flex w-full flex-col items-center gap-2 rounded-xl p-2 text-center transition-colors ${
+    <div
+      ref={handleContainerRef}
+      draggable
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      onDragEnd={onDragEnd}
+      data-thumb-id={pageId}
+      className={`group flex w-full flex-col items-center gap-1.5 rounded-xl p-2 transition-colors ${
         isActive ? 'bg-surface-elevated' : 'hover:bg-surface-elevated/60'
-      }`}
+      } ${isDragging ? 'opacity-45' : ''} ${isDragOver ? 'ring-2 ring-accent' : ''}`}
     >
-      <div
-        style={{ width: `${THUMB_WIDTH}px`, height: `${thumbHeight}px` }}
-        className={`relative overflow-hidden rounded-md border transition-colors ${
-          isActive
-            ? 'border-accent ring-1 ring-accent'
-            : 'border-border group-hover:border-text-secondary/50'
-        } bg-base`}
+      <button
+        type="button"
+        aria-current={isActive ? 'page' : undefined}
+        aria-label={`Buka halaman ${displayPageNumber}`}
+        onClick={() => onSelect(displayPageNumber)}
+        className="flex w-full flex-col items-center focus-visible:outline-none"
       >
-        {isInRenderWindow && (
-          <canvas
-            ref={canvasRef}
-            className={`block bg-white transition-opacity duration-150 ${
-              showCanvas ? 'opacity-100' : 'opacity-0'
-            }`}
+        <div
+          style={{ width: `${THUMB_WIDTH}px`, height: `${thumbHeight}px` }}
+          className={`relative overflow-hidden rounded-md border transition-colors ${
+            isActive
+              ? 'border-accent ring-1 ring-accent'
+              : 'border-border group-hover:border-text-secondary/50'
+          } bg-base`}
+        >
+          {isInRenderWindow && (
+            <canvas
+              ref={canvasRef}
+              className={`block bg-white transition-opacity duration-150 ${
+                showCanvas ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          )}
+
+          {!showCanvas && (
+            <div aria-hidden="true" className="absolute inset-0 flex flex-col gap-1.5 p-2.5">
+              <div className="h-1.5 w-1/2 rounded bg-surface-elevated" />
+              <div className="h-1 w-full rounded bg-surface-elevated/70" />
+              <div className="h-1 w-4/5 rounded bg-surface-elevated/60" />
+            </div>
+          )}
+        </div>
+      </button>
+
+      <div className="flex w-full items-center justify-between gap-1 px-1">
+        <span className="flex items-center gap-1">
+          <GripVertical
+            aria-hidden="true"
+            className="h-3.5 w-3.5 cursor-grab text-text-secondary active:cursor-grabbing"
           />
-        )}
+          <span
+            className={`font-mono-tabular text-xs ${
+              isActive ? 'font-medium text-accent' : 'text-text-secondary'
+            }`}
+          >
+            {displayPageNumber}
+          </span>
+          {rotationDelta !== 0 && (
+            <span className="font-mono-tabular text-[10px] text-accent">+{rotationDelta}°</span>
+          )}
+        </span>
 
-        {!showCanvas && (
-          <div aria-hidden="true" className="absolute inset-0 flex flex-col gap-1.5 p-2.5">
-            <div className="h-1.5 w-1/2 rounded bg-surface-elevated" />
-            <div className="h-1 w-full rounded bg-surface-elevated/70" />
-            <div className="h-1 w-4/5 rounded bg-surface-elevated/60" />
-          </div>
-        )}
+        <span className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onRotate(pageId, 90)}
+            aria-label={`Putar halaman ${displayPageNumber} 90 derajat`}
+            title="Putar 90°"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-base hover:text-text"
+          >
+            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={!canDelete}
+            onClick={() => onDelete(pageId)}
+            aria-label={`Hapus halaman ${displayPageNumber}`}
+            title="Hapus halaman"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-error/15 hover:text-error disabled:opacity-35"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </span>
       </div>
-
-      <span
-        className={`font-mono-tabular text-xs ${
-          isActive ? 'font-medium text-accent' : 'text-text-secondary group-hover:text-text'
-        }`}
-      >
-        {pageNumber}
-      </span>
-    </button>
+    </div>
   );
 });
 
 export function ThumbnailSidebar({
   pdfDoc,
-  numPages,
+  pages,
   currentPage,
   defaultPageSize,
   pageDimensions,
   isOpen,
   onCloseMobile,
   onSelectPage,
+  onRotatePage,
+  onDeletePage,
+  onReorderPages,
 }: ThumbnailSidebarProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
-  const itemElementsRef = useRef<Map<number, HTMLButtonElement>>(new Map());
+  const itemElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const observerRef = useRef<IntersectionObserver | null>(null);
 
-  const [visibleThumbs, setVisibleThumbs] = useState<Set<number>>(
-    () => new Set([1, 2, 3, 4, 5, 6]),
+  const [visibleThumbs, setVisibleThumbs] = useState<Set<string>>(
+    () => new Set(pages.slice(0, 6).map((p) => p.id)),
   );
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   // Setup lazy IntersectionObserver scoped to the sidebar scroll container while open.
   useEffect(() => {
@@ -221,16 +325,16 @@ export function ThumbnailSidebar({
           const next = new Set(prev);
 
           for (const entry of entries) {
-            const pageNum = Number((entry.target as HTMLElement).dataset.thumbPage);
-            if (!Number.isFinite(pageNum)) continue;
+            const id = (entry.target as HTMLElement).dataset.thumbId;
+            if (!id) continue;
 
             if (entry.isIntersecting) {
-              if (!next.has(pageNum)) {
-                next.add(pageNum);
+              if (!next.has(id)) {
+                next.add(id);
                 changed = true;
               }
-            } else if (next.has(pageNum)) {
-              next.delete(pageNum);
+            } else if (next.has(id)) {
+              next.delete(id);
               changed = true;
             }
           }
@@ -255,16 +359,18 @@ export function ThumbnailSidebar({
       observer.disconnect();
       observerRef.current = null;
     };
-  }, [isOpen, numPages]);
+  }, [isOpen, pages.length]);
 
   // Keep active thumbnail visible in the sidebar when currentPage changes.
   useEffect(() => {
     if (!isOpen) return;
-    const el = itemElementsRef.current.get(currentPage);
+    const activeSpec = pages[currentPage - 1];
+    if (!activeSpec) return;
+    const el = itemElementsRef.current.get(activeSpec.id);
     if (el) {
       el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
-  }, [currentPage, isOpen]);
+  }, [currentPage, isOpen, pages]);
 
   // Close mobile drawer on Escape.
   useEffect(() => {
@@ -278,21 +384,21 @@ export function ThumbnailSidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onCloseMobile]);
 
-  const registerElement = useCallback((pageNumber: number, el: HTMLButtonElement | null) => {
-    const existing = itemElementsRef.current.get(pageNumber);
+  const registerElement = useCallback((pageId: string, el: HTMLDivElement | null) => {
+    const existing = itemElementsRef.current.get(pageId);
     if (existing && existing !== el) {
       observerRef.current?.unobserve(existing);
-      itemElementsRef.current.delete(pageNumber);
+      itemElementsRef.current.delete(pageId);
     }
     if (el) {
-      itemElementsRef.current.set(pageNumber, el);
+      itemElementsRef.current.set(pageId, el);
       observerRef.current?.observe(el);
     }
   }, []);
 
   const handleSelect = useCallback(
-    (pageNumber: number) => {
-      onSelectPage(pageNumber);
+    (displayPageNumber: number) => {
+      onSelectPage(displayPageNumber);
       if (window.innerWidth < 768) {
         onCloseMobile();
       }
@@ -300,11 +406,35 @@ export function ThumbnailSidebar({
     [onSelectPage, onCloseMobile],
   );
 
+  const handleDragStart = useCallback((pageId: string) => {
+    setDraggingId(pageId);
+  }, []);
+
+  const handleDragOver = useCallback((pageId: string) => {
+    setDragOverId(pageId);
+  }, []);
+
+  const handleDrop = useCallback(
+    (targetId: string) => {
+      if (draggingId && draggingId !== targetId) {
+        onReorderPages(draggingId, targetId);
+      }
+      setDraggingId(null);
+      setDragOverId(null);
+    },
+    [draggingId, onReorderPages],
+  );
+
+  const handleDragEnd = useCallback(() => {
+    setDraggingId(null);
+    setDragOverId(null);
+  }, []);
+
   if (!isOpen) {
     return null;
   }
 
-  const pageNumbers = Array.from({ length: numPages }, (_, index) => index + 1);
+  const canDelete = pages.length > 1;
 
   return (
     <>
@@ -322,7 +452,7 @@ export function ThumbnailSidebar({
       >
         <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
           <span className="text-xs font-medium text-text-secondary">
-            Halaman ({numPages})
+            Halaman ({pages.length})
           </span>
           <button
             type="button"
@@ -338,15 +468,27 @@ export function ThumbnailSidebar({
           ref={listRef}
           className="flex-1 space-y-2 overflow-y-auto px-3 py-3"
         >
-          {pageNumbers.map((pageNumber) => (
+          {pages.map((spec, index) => (
             <ThumbnailItem
-              key={pageNumber}
+              key={spec.id}
               pdfDoc={pdfDoc}
-              pageNumber={pageNumber}
-              dimensions={pageDimensions[pageNumber] ?? defaultPageSize}
-              isActive={pageNumber === currentPage}
-              isInRenderWindow={visibleThumbs.has(pageNumber)}
+              pageId={spec.id}
+              displayPageNumber={index + 1}
+              sourcePageNumber={spec.sourcePageNumber}
+              rotationDelta={spec.rotationDelta}
+              dimensions={pageDimensions[spec.sourcePageNumber] ?? defaultPageSize}
+              isActive={index + 1 === currentPage}
+              isInRenderWindow={visibleThumbs.has(spec.id)}
+              canDelete={canDelete}
+              isDragging={draggingId === spec.id}
+              isDragOver={dragOverId === spec.id && draggingId !== spec.id}
               onSelect={handleSelect}
+              onRotate={onRotatePage}
+              onDelete={onDeletePage}
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
+              onDragEnd={handleDragEnd}
               registerElement={registerElement}
             />
           ))}

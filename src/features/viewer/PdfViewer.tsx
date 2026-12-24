@@ -2,30 +2,63 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   FolderOpen,
+  LayoutGrid,
   Loader2,
   Maximize2,
   Minus,
   MoveHorizontal,
   PanelLeft,
+  PenTool,
   Plus,
+  Redo2,
+  RotateCcw,
+  RotateCw,
   Search,
+  Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
-import { Button, CommandPalette, type CommandItem } from '../../components';
-import { formatFileSize, type OpenedPdfDocument } from '../home';
 import {
-  getPdfPageDimensions,
+  Button,
+  CommandPalette,
+  SavePdfDialog,
+  UnsavedChangesModal,
+  type CommandItem,
+} from '../../components';
+import { formatFileSize, type OpenedPdfDocument } from '../home';
+import { fileService } from '../../services/file';
+import {
+  buildOrganizedPdfFileName,
+  createInitialPageOrder,
+  exportAnnotatedPdf,
+  getPdfDocumentPageMetrics,
+  hasPageOrganizationChanges,
+  normalizeRotation,
   openPdfDocument,
+  runPdfExportPipeline,
   searchPdfDocument,
+  type ExportProgress,
+  type ImageAnnotation,
+  type OrganizedPageSpec,
+  type PdfAnnotation,
   type PDFDocumentProxy,
   type PdfDocumentSession,
   type PdfPageDimensions,
   type PdfPageTextCache,
   type PdfSearchMatch,
 } from '../../services/pdf';
+import { AnnotationPanel } from './AnnotationPanel.tsx';
+import { OrganizePagesGrid } from './OrganizePagesGrid.tsx';
+import type {
+  AnnotationTool,
+  AnnotationToolSettings,
+  StagedImageAsset,
+} from './PageAnnotationOverlay.tsx';
 import { PdfPageCanvas } from './PdfPageCanvas.tsx';
 import { PdfSearchBar } from './PdfSearchBar.tsx';
 import { ThumbnailSidebar } from './ThumbnailSidebar.tsx';
@@ -47,8 +80,100 @@ type ViewerLoadState =
       pdfDoc: PDFDocumentProxy;
       numPages: number;
       defaultPageSize: PdfPageDimensions;
+      referencePageSize: PdfPageDimensions;
     }
   | { status: 'error'; message: string };
+
+interface EditorSnapshot {
+  pages: OrganizedPageSpec[];
+  annotations: PdfAnnotation[];
+}
+
+interface EditorHistory {
+  past: EditorSnapshot[];
+  present: EditorSnapshot;
+  future: EditorSnapshot[];
+}
+
+const DEFAULT_TOOL_SETTINGS: AnnotationToolSettings = {
+  textColor: '#111315',
+  textSize: 16,
+  highlightColor: '#FACC15',
+  highlightOpacity: 0.35,
+  drawColor: '#DC2626',
+  drawWidth: 3,
+};
+
+function detectImageMime(fileName: string, mimeType: string): 'image/png' | 'image/jpeg' | null {
+  const lowerMime = mimeType.toLowerCase();
+  const lowerName = fileName.toLowerCase();
+  if (lowerMime === 'image/png' || lowerName.endsWith('.png')) return 'image/png';
+  if (
+    lowerMime === 'image/jpeg' ||
+    lowerMime === 'image/jpg' ||
+    lowerName.endsWith('.jpg') ||
+    lowerName.endsWith('.jpeg')
+  ) {
+    return 'image/jpeg';
+  }
+  return null;
+}
+
+function loadImageDimensions(url: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth || 200, height: img.naturalHeight || 200 });
+    img.onerror = () => reject(new Error('Gagal membaca dimensi gambar.'));
+    img.src = url;
+  });
+}
+
+function areEditorSnapshotsEqual(a: EditorSnapshot, b: EditorSnapshot): boolean {
+  if (a === b) return true;
+  if (a.pages.length !== b.pages.length || a.annotations.length !== b.annotations.length) {
+    return false;
+  }
+  for (let i = 0; i < a.pages.length; i += 1) {
+    if (
+      a.pages[i].id !== b.pages[i].id ||
+      a.pages[i].sourcePageNumber !== b.pages[i].sourcePageNumber ||
+      a.pages[i].rotationDelta !== b.pages[i].rotationDelta
+    ) {
+      return false;
+    }
+  }
+  for (let i = 0; i < a.annotations.length; i += 1) {
+    if (a.annotations[i] !== b.annotations[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function buildEditChangeSummary(
+  pages: OrganizedPageSpec[],
+  originalPageCount: number,
+  annotations: PdfAnnotation[],
+): string {
+  const parts: string[] = [];
+  const deletedCount = Math.max(0, originalPageCount - pages.length);
+  if (deletedCount > 0) {
+    parts.push(`${deletedCount} halaman dihapus`);
+  }
+  const rotatedCount = pages.filter((p) => p.rotationDelta !== 0).length;
+  if (rotatedCount > 0) {
+    parts.push(`${rotatedCount} halaman diputar`);
+  }
+  const isReordered =
+    deletedCount === 0 && pages.some((p, index) => p.sourcePageNumber !== index + 1);
+  if (isReordered) {
+    parts.push('urutan halaman diubah');
+  }
+  if (annotations.length > 0) {
+    parts.push(`${annotations.length} anotasi`);
+  }
+  return parts.length > 0 ? parts.join(', ') : 'Tidak ada perubahan baru';
+}
 
 const FALLBACK_PAGE_SIZE: PdfPageDimensions = { width: 595, height: 842 }; // A4 portrait
 const MAX_FIT_WIDTH = 1040;
@@ -59,6 +184,7 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.25;
 const SEARCH_DEBOUNCE_MS = 180;
+const MAX_HISTORY_ENTRIES = 50;
 
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(3))));
@@ -70,6 +196,22 @@ function isEditableElement(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
+function reorderList<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex >= list.length
+  ) {
+    return list;
+  }
+  const next = list.slice();
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
 export function PdfViewer({
   document: openedDoc,
   onClose,
@@ -79,15 +221,20 @@ export function PdfViewer({
   onDismissExternalError,
 }: PdfViewerProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const pageElementsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+  const pageElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const renderObserverRef = useRef<IntersectionObserver | null>(null);
   const activeObserverRef = useRef<IntersectionObserver | null>(null);
-  const visibilityRatioRef = useRef<Map<number, number>>(new Map());
+  const visibilityRatioRef = useRef<Map<string, number>>(new Map());
   const pageTextCacheRef = useRef<PdfPageTextCache>(new Map());
 
   const [loadState, setLoadState] = useState<ViewerLoadState>({ status: 'loading' });
   const [pageDimensions, setPageDimensions] = useState<Record<number, PdfPageDimensions>>({});
-  const [renderWindowPages, setRenderWindowPages] = useState<Set<number>>(() => new Set([1, 2]));
+  const [editorHistory, setEditorHistory] = useState<EditorHistory>({
+    past: [],
+    present: { pages: [], annotations: [] },
+    future: [],
+  });
+  const [renderWindowIds, setRenderWindowIds] = useState<Set<string>>(() => new Set());
   const [currentPage, setCurrentPage] = useState(1);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
     width: MAX_FIT_WIDTH,
@@ -98,6 +245,33 @@ export function PdfViewer({
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth >= 1024,
   );
+  const [isAnnotationPanelOpen, setIsAnnotationPanelOpen] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1280,
+  );
+  const [isOrganizeMode, setIsOrganizeMode] = useState(false);
+
+  // Annotation tool state
+  const [activeTool, setActiveTool] = useState<AnnotationTool>('select');
+  const [toolSettings, setToolSettings] = useState<AnnotationToolSettings>(DEFAULT_TOOL_SETTINGS);
+  const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
+  const [stagedImage, setStagedImage] = useState<StagedImageAsset | null>(null);
+  const createdObjectUrlsRef = useRef<string[]>([]);
+
+  // Direct drag-and-drop state on main reading canvas
+  const [draggingPageId, setDraggingPageId] = useState<string | null>(null);
+  const [dragOverPageId, setDragOverPageId] = useState<string | null>(null);
+
+  // Save / export & unsaved-changes guard state
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<EditorSnapshot | null>(null);
+  const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<'close' | 'open-another' | null>(
+    null,
+  );
+  const [isUnsavedModalOpen, setIsUnsavedModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
+  const [saveErrorMessage, setSaveErrorMessage] = useState<string | null>(null);
 
   // Text search state
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -108,6 +282,41 @@ export function PdfViewer({
 
   // Command palette state
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+
+  const organizedPages = editorHistory.present.pages;
+  const annotations = editorHistory.present.annotations;
+  const canUndo = editorHistory.past.length > 0;
+  const canRedo = editorHistory.future.length > 0;
+  const hasEditsFromOriginal =
+    loadState.status === 'ready' &&
+    (hasPageOrganizationChanges(organizedPages, loadState.numPages) || annotations.length > 0);
+  const isDirty =
+    loadState.status === 'ready' &&
+    lastSavedSnapshot !== null &&
+    !areEditorSnapshotsEqual(editorHistory.present, lastSavedSnapshot);
+  const hasChanges = isDirty || hasEditsFromOriginal;
+
+  // Warn before browser tab refresh/close when unsaved edits exist.
+  useEffect(() => {
+    if (!isDirty) return;
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
+
+  // Revoke object URLs created for inserted images on unmount.
+  useEffect(() => {
+    const urls = createdObjectUrlsRef.current;
+    return () => {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+      urls.length = 0;
+    };
+  }, []);
 
   // Load PDFDocumentProxy once for this mounted viewer instance and destroy cleanly on unmount.
   useEffect(() => {
@@ -124,21 +333,40 @@ export function PdfViewer({
         }
         session = openedSession;
 
-        const defaultPageSize =
+        const metrics =
           openedSession.doc.numPages > 0
-            ? await getPdfPageDimensions(openedSession.doc, 1).catch(() => FALLBACK_PAGE_SIZE)
-            : FALLBACK_PAGE_SIZE;
+            ? await getPdfDocumentPageMetrics(openedSession.doc).catch(() => ({
+                pageDimensions: {} as Record<number, PdfPageDimensions>,
+                defaultPageSize: FALLBACK_PAGE_SIZE,
+                referencePageSize: FALLBACK_PAGE_SIZE,
+              }))
+            : {
+                pageDimensions: {} as Record<number, PdfPageDimensions>,
+                defaultPageSize: FALLBACK_PAGE_SIZE,
+                referencePageSize: FALLBACK_PAGE_SIZE,
+              };
 
         if (isCancelled) {
           void openedSession.destroy();
           return;
         }
 
+        const initialPages = createInitialPageOrder(openedSession.doc.numPages);
+        const initialSnapshot: EditorSnapshot = { pages: initialPages, annotations: [] };
+        setPageDimensions(metrics.pageDimensions);
+        setEditorHistory({
+          past: [],
+          present: initialSnapshot,
+          future: [],
+        });
+        setLastSavedSnapshot(initialSnapshot);
+        setRenderWindowIds(new Set(initialPages.slice(0, 3).map((p) => p.id)));
         setLoadState({
           status: 'ready',
           pdfDoc: openedSession.doc,
           numPages: openedSession.doc.numPages,
-          defaultPageSize,
+          defaultPageSize: metrics.defaultPageSize,
+          referencePageSize: metrics.referencePageSize,
         });
       } catch {
         if (!isCancelled) {
@@ -180,31 +408,34 @@ export function PdfViewer({
     return () => {
       resizeObserver.disconnect();
     };
-  }, [loadState.status, isSidebarOpen]);
+  }, [loadState.status, isSidebarOpen, isAnnotationPanelOpen, isOrganizeMode]);
 
-  // Setup IntersectionObservers for lazy render window + active page tracking.
+  // Setup IntersectionObservers for lazy render window + active page tracking in reading mode.
   useEffect(() => {
-    if (loadState.status !== 'ready') return;
+    if (loadState.status !== 'ready' || isOrganizeMode) return;
     const root = scrollContainerRef.current;
     if (!root) return;
 
+    const ratios = visibilityRatioRef.current;
+    ratios.clear();
+
     const renderObserver = new IntersectionObserver(
       (entries) => {
-        setRenderWindowPages((prev) => {
+        setRenderWindowIds((prev) => {
           let changed = false;
           const next = new Set(prev);
 
           for (const entry of entries) {
-            const pageNum = Number((entry.target as HTMLElement).dataset.pageNumber);
-            if (!Number.isFinite(pageNum)) continue;
+            const pageId = (entry.target as HTMLElement).dataset.pageId;
+            if (!pageId) continue;
 
             if (entry.isIntersecting) {
-              if (!next.has(pageNum)) {
-                next.add(pageNum);
+              if (!next.has(pageId)) {
+                next.add(pageId);
                 changed = true;
               }
-            } else if (next.has(pageNum)) {
-              next.delete(pageNum);
+            } else if (next.has(pageId)) {
+              next.delete(pageId);
               changed = true;
             }
           }
@@ -221,29 +452,35 @@ export function PdfViewer({
 
     const activeObserver = new IntersectionObserver(
       (entries) => {
-        const ratios = visibilityRatioRef.current;
         for (const entry of entries) {
-          const pageNum = Number((entry.target as HTMLElement).dataset.pageNumber);
-          if (!Number.isFinite(pageNum)) continue;
+          const pageId = (entry.target as HTMLElement).dataset.pageId;
+          if (!pageId) continue;
 
           if (entry.isIntersecting) {
-            ratios.set(pageNum, entry.intersectionRatio);
+            ratios.set(pageId, entry.intersectionRatio);
           } else {
-            ratios.delete(pageNum);
+            ratios.delete(pageId);
           }
         }
 
-        let bestPage = -1;
+        let bestDisplayPage = -1;
         let bestRatio = -1;
-        for (const [pageNum, ratio] of ratios.entries()) {
-          if (ratio > bestRatio || (ratio === bestRatio && pageNum < bestPage)) {
+        for (const [pageId, ratio] of ratios.entries()) {
+          const el = pageElementsRef.current.get(pageId);
+          const displayNum = el ? Number(el.dataset.displayPage) : NaN;
+          if (!Number.isFinite(displayNum)) continue;
+
+          if (
+            ratio > bestRatio ||
+            (ratio === bestRatio && (bestDisplayPage === -1 || displayNum < bestDisplayPage))
+          ) {
             bestRatio = ratio;
-            bestPage = pageNum;
+            bestDisplayPage = displayNum;
           }
         }
 
-        if (bestPage > 0) {
-          setCurrentPage(bestPage);
+        if (bestDisplayPage > 0) {
+          setCurrentPage(bestDisplayPage);
         }
       },
       {
@@ -266,28 +503,29 @@ export function PdfViewer({
       renderObserverRef.current = null;
       activeObserverRef.current = null;
     };
-  }, [loadState.status]);
+  }, [loadState.status, isOrganizeMode]);
 
-  const registerElement = useCallback((pageNumber: number, el: HTMLDivElement | null) => {
-    const existing = pageElementsRef.current.get(pageNumber);
+  const registerElement = useCallback((pageId: string, el: HTMLDivElement | null) => {
+    const existing = pageElementsRef.current.get(pageId);
 
     if (existing && existing !== el) {
       renderObserverRef.current?.unobserve(existing);
       activeObserverRef.current?.unobserve(existing);
-      pageElementsRef.current.delete(pageNumber);
+      visibilityRatioRef.current.delete(pageId);
+      pageElementsRef.current.delete(pageId);
     }
 
     if (el) {
-      pageElementsRef.current.set(pageNumber, el);
+      pageElementsRef.current.set(pageId, el);
       renderObserverRef.current?.observe(el);
       activeObserverRef.current?.observe(el);
     }
   }, []);
 
   const handleDimensionsResolved = useCallback(
-    (pageNumber: number, dimensions: PdfPageDimensions) => {
+    (sourcePageNumber: number, dimensions: PdfPageDimensions) => {
       setPageDimensions((prev) => {
-        const existing = prev[pageNumber];
+        const existing = prev[sourcePageNumber];
         if (
           existing &&
           Math.abs(existing.width - dimensions.width) < 0.5 &&
@@ -295,19 +533,444 @@ export function PdfViewer({
         ) {
           return prev;
         }
-        return { ...prev, [pageNumber]: dimensions };
+        return { ...prev, [sourcePageNumber]: dimensions };
       });
     },
     [],
   );
 
-  const totalPages = loadState.status === 'ready' ? loadState.numPages : openedDoc.numPages;
+  // Unified editor mutations (pages + annotations) with undo/redo stack
+  const commitEditorMutation = useCallback(
+    (updater: (current: EditorSnapshot) => EditorSnapshot) => {
+      setSaveSuccessMessage(null);
+      setSaveErrorMessage(null);
+      setEditorHistory((prev) => {
+        const next = updater(prev.present);
+        if (next === prev.present) return prev;
+        const nextPast = [...prev.past, prev.present];
+        if (nextPast.length > MAX_HISTORY_ENTRIES) {
+          nextPast.shift();
+        }
+        return {
+          past: nextPast,
+          present: next,
+          future: [],
+        };
+      });
+    },
+    [],
+  );
 
-  const activePageDims = useMemo(() => {
-    const fallback =
-      loadState.status === 'ready' ? loadState.defaultPageSize : FALLBACK_PAGE_SIZE;
-    return pageDimensions[currentPage] ?? fallback;
-  }, [currentPage, loadState, pageDimensions]);
+  const handleRotatePage = useCallback(
+    (pageId: string, delta: 90 | -90 | 180) => {
+      commitEditorMutation((snap) => ({
+        ...snap,
+        pages: snap.pages.map((spec) =>
+          spec.id === pageId
+            ? { ...spec, rotationDelta: normalizeRotation(spec.rotationDelta + delta) }
+            : spec,
+        ),
+      }));
+    },
+    [commitEditorMutation],
+  );
+
+  const handleDeletePage = useCallback(
+    (pageId: string) => {
+      commitEditorMutation((snap) => {
+        if (snap.pages.length <= 1) return snap;
+        return {
+          pages: snap.pages.filter((spec) => spec.id !== pageId),
+          annotations: snap.annotations.filter((ann) => ann.pageId !== pageId),
+        };
+      });
+    },
+    [commitEditorMutation],
+  );
+
+  const handleMovePage = useCallback(
+    (pageId: string, direction: -1 | 1) => {
+      commitEditorMutation((snap) => {
+        const fromIndex = snap.pages.findIndex((spec) => spec.id === pageId);
+        if (fromIndex < 0) return snap;
+        const nextPages = reorderList(snap.pages, fromIndex, fromIndex + direction);
+        if (nextPages === snap.pages) return snap;
+        return { ...snap, pages: nextPages };
+      });
+    },
+    [commitEditorMutation],
+  );
+
+  const handleReorderPages = useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      commitEditorMutation((snap) => {
+        const fromIndex = snap.pages.findIndex((spec) => spec.id === fromId);
+        const toIndex = snap.pages.findIndex((spec) => spec.id === toId);
+        const nextPages = reorderList(snap.pages, fromIndex, toIndex);
+        if (nextPages === snap.pages) return snap;
+        return { ...snap, pages: nextPages };
+      });
+    },
+    [commitEditorMutation],
+  );
+
+  const handleAddAnnotation = useCallback(
+    (annotation: PdfAnnotation) => {
+      commitEditorMutation((snap) => ({
+        ...snap,
+        annotations: [...snap.annotations, annotation],
+      }));
+      if (annotation.type === 'text' || annotation.type === 'image') {
+        setActiveTool('select');
+      }
+    },
+    [commitEditorMutation],
+  );
+
+  const handleMoveAnnotation = useCallback(
+    (id: string, dx: number, dy: number) => {
+      commitEditorMutation((snap) => ({
+        ...snap,
+        annotations: snap.annotations.map((ann) => {
+          if (ann.id !== id) return ann;
+          if (ann.type === 'draw') {
+            return {
+              ...ann,
+              points: ann.points.map((pt) => ({
+                x: Math.min(1, Math.max(0, pt.x + dx)),
+                y: Math.min(1, Math.max(0, pt.y + dy)),
+              })),
+            };
+          }
+          const maxX = ann.type === 'text' ? 0.96 : Math.max(0, 1 - ann.width);
+          const maxY = ann.type === 'text' ? 0.96 : Math.max(0, 1 - ann.height);
+          return {
+            ...ann,
+            x: Math.min(maxX, Math.max(0, ann.x + dx)),
+            y: Math.min(maxY, Math.max(0, ann.y + dy)),
+          };
+        }),
+      }));
+    },
+    [commitEditorMutation],
+  );
+
+  const handleResizeAnnotation = useCallback(
+    (id: string, width: number, height: number) => {
+      commitEditorMutation((snap) => ({
+        ...snap,
+        annotations: snap.annotations.map((ann) => {
+          if (ann.id !== id || (ann.type !== 'image' && ann.type !== 'highlight')) {
+            return ann;
+          }
+          return {
+            ...ann,
+            width: Math.min(1 - ann.x, Math.max(0.04, width)),
+            height: Math.min(1 - ann.y, Math.max(0.015, height)),
+          };
+        }),
+      }));
+    },
+    [commitEditorMutation],
+  );
+
+  const handleUpdateAnnotation = useCallback((id: string, patch: Partial<PdfAnnotation>) => {
+    setSaveSuccessMessage(null);
+    setSaveErrorMessage(null);
+    setEditorHistory((prev) => ({
+      ...prev,
+      present: {
+        ...prev.present,
+        annotations: prev.present.annotations.map((ann) =>
+          ann.id === id ? ({ ...ann, ...patch } as PdfAnnotation) : ann,
+        ),
+      },
+    }));
+  }, []);
+
+  const handleDeleteAnnotation = useCallback(
+    (id: string) => {
+      commitEditorMutation((snap) => ({
+        ...snap,
+        annotations: snap.annotations.filter((ann) => ann.id !== id),
+      }));
+      setSelectedAnnotationId((curr) => (curr === id ? null : curr));
+    },
+    [commitEditorMutation],
+  );
+
+  const handleUpdateToolSettings = useCallback((patch: Partial<AnnotationToolSettings>) => {
+    setToolSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleSelectTool = useCallback((tool: AnnotationTool) => {
+    setActiveTool(tool);
+    if (tool !== 'select') {
+      setSelectedAnnotationId(null);
+    }
+  }, []);
+
+  const handlePickImage = useCallback(async () => {
+    try {
+      const files = await fileService.openFiles({
+        multiple: false,
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+      });
+      const file = files[0];
+      if (!file) return;
+
+      const mimeType = detectImageMime(file.name, file.type);
+      if (!mimeType) {
+        setSaveErrorMessage('Format gambar tidak didukung. Pilih file PNG atau JPG.');
+        return;
+      }
+
+      const blobBytes = new Uint8Array(file.data.byteLength);
+      blobBytes.set(file.data);
+      const previewUrl = URL.createObjectURL(new Blob([blobBytes], { type: mimeType }));
+      createdObjectUrlsRef.current.push(previewUrl);
+
+      const dims = await loadImageDimensions(previewUrl);
+      setStagedImage({
+        fileName: file.name,
+        mimeType,
+        data: file.data,
+        previewUrl,
+        naturalWidth: dims.width,
+        naturalHeight: dims.height,
+      });
+      setSelectedAnnotationId(null);
+      setActiveTool('image');
+      setSaveErrorMessage(null);
+    } catch {
+      setSaveErrorMessage('Gagal memuat gambar yang dipilih. Pastikan file PNG/JPG valid.');
+    }
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setSaveSuccessMessage(null);
+    setSaveErrorMessage(null);
+    setEditorHistory((prev) => {
+      if (prev.past.length === 0) return prev;
+      const previous = prev.past[prev.past.length - 1];
+      return {
+        past: prev.past.slice(0, -1),
+        present: previous,
+        future: [prev.present, ...prev.future],
+      };
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setSaveSuccessMessage(null);
+    setSaveErrorMessage(null);
+    setEditorHistory((prev) => {
+      if (prev.future.length === 0) return prev;
+      const next = prev.future[0];
+      return {
+        past: [...prev.past, prev.present],
+        present: next,
+        future: prev.future.slice(1),
+      };
+    });
+  }, []);
+
+  // Main-canvas drag-and-drop handlers
+  const handleCanvasDragStart = useCallback((pageId: string) => {
+    setDraggingPageId(pageId);
+  }, []);
+
+  const handleCanvasDragOver = useCallback((pageId: string) => {
+    setDragOverPageId(pageId);
+  }, []);
+
+  const handleCanvasDrop = useCallback(
+    (targetId: string) => {
+      if (draggingPageId && draggingPageId !== targetId) {
+        handleReorderPages(draggingPageId, targetId);
+      }
+      setDraggingPageId(null);
+      setDragOverPageId(null);
+    },
+    [draggingPageId, handleReorderPages],
+  );
+
+  const handleCanvasDragEnd = useCallback(() => {
+    setDraggingPageId(null);
+    setDragOverPageId(null);
+  }, []);
+
+  const handleOpenSaveDialog = useCallback(() => {
+    if (loadState.status !== 'ready' || organizedPages.length === 0 || isSaving) return;
+    setSaveErrorMessage(null);
+    setExportProgress(null);
+    setPendingNavigation(null);
+    setIsSaveDialogOpen(true);
+  }, [isSaving, loadState.status, organizedPages.length]);
+
+  const handleRequestClose = useCallback(() => {
+    if (isSaving) return;
+    if (isDirty) {
+      setPendingNavigation('close');
+      setIsUnsavedModalOpen(true);
+      return;
+    }
+    onClose();
+  }, [isDirty, isSaving, onClose]);
+
+  const handleRequestOpenAnother = useCallback(() => {
+    if (isSaving) return;
+    if (isDirty) {
+      setPendingNavigation('open-another');
+      setIsUnsavedModalOpen(true);
+      return;
+    }
+    onOpenAnother();
+  }, [isDirty, isSaving, onOpenAnother]);
+
+  const handleConfirmDiscardAndLeave = useCallback(() => {
+    const action = pendingNavigation;
+    setIsUnsavedModalOpen(false);
+    setPendingNavigation(null);
+    if (action === 'close') {
+      onClose();
+    } else if (action === 'open-another') {
+      onOpenAnother();
+    }
+  }, [onClose, onOpenAnother, pendingNavigation]);
+
+  const handleSaveFromUnsavedModal = useCallback(() => {
+    setIsUnsavedModalOpen(false);
+    setSaveErrorMessage(null);
+    setExportProgress(null);
+    setIsSaveDialogOpen(true);
+  }, []);
+
+  const handleConfirmSavePdf = useCallback(
+    async (requestedFileName: string) => {
+      if (loadState.status !== 'ready' || organizedPages.length === 0 || isSaving) return;
+
+      setIsSaving(true);
+      setSaveSuccessMessage(null);
+      setSaveErrorMessage(null);
+
+      const snapshotBeingSaved = editorHistory.present;
+
+      try {
+        const exported = await runPdfExportPipeline({
+          fileName: requestedFileName,
+          fallbackFileName: buildOrganizedPdfFileName(openedDoc.name),
+          build: async (reportProgress) => {
+            const result = await exportAnnotatedPdf(
+              { name: openedDoc.name, data: openedDoc.data },
+              snapshotBeingSaved.pages,
+              snapshotBeingSaved.annotations,
+              reportProgress,
+            );
+            return result.data;
+          },
+          onProgress: setExportProgress,
+        });
+
+        setLastSavedSnapshot(snapshotBeingSaved);
+        setIsSaveDialogOpen(false);
+        setSaveSuccessMessage(
+          `Perubahan berhasil disimpan ke "${exported.fileName}" (${snapshotBeingSaved.pages.length} halaman, ${formatFileSize(exported.byteLength)}).`,
+        );
+
+        const nextAction = pendingNavigation;
+        setPendingNavigation(null);
+        if (nextAction === 'close') {
+          onClose();
+        } else if (nextAction === 'open-another') {
+          onOpenAnother();
+        }
+      } catch (error) {
+        setSaveErrorMessage(
+          error instanceof Error
+            ? error.message
+            : 'Gagal menyimpan perubahan halaman ke file PDF baru.',
+        );
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [
+      editorHistory.present,
+      isSaving,
+      loadState.status,
+      onClose,
+      onOpenAnother,
+      openedDoc.data,
+      openedDoc.name,
+      organizedPages.length,
+      pendingNavigation,
+    ],
+  );
+
+  const totalPages = loadState.status === 'ready' ? organizedPages.length : openedDoc.numPages;
+  const clampedCurrentPage = Math.min(Math.max(1, currentPage), Math.max(1, totalPages));
+  const activePageSpec = organizedPages[clampedCurrentPage - 1] ?? null;
+
+  const annotationsByPageId = useMemo(() => {
+    const map = new Map<string, PdfAnnotation[]>();
+    for (const ann of annotations) {
+      const list = map.get(ann.pageId);
+      if (list) {
+        list.push(ann);
+      } else {
+        map.set(ann.pageId, [ann]);
+      }
+    }
+    return map;
+  }, [annotations]);
+
+  const currentPageAnnotations = useMemo(() => {
+    if (!activePageSpec) return [];
+    return annotationsByPageId.get(activePageSpec.id) ?? [];
+  }, [activePageSpec, annotationsByPageId]);
+
+  const selectedAnnotation = useMemo(() => {
+    if (!selectedAnnotationId) return null;
+    return annotations.find((ann) => ann.id === selectedAnnotationId) ?? null;
+  }, [annotations, selectedAnnotationId]);
+
+  const handleInsertStagedImageOnCurrentPage = useCallback(() => {
+    if (!stagedImage || !activePageSpec) return;
+    const rawDims =
+      pageDimensions[activePageSpec.sourcePageNumber] ??
+      (loadState.status === 'ready' ? loadState.defaultPageSize : FALLBACK_PAGE_SIZE);
+    const isQuarter = activePageSpec.rotationDelta === 90 || activePageSpec.rotationDelta === 270;
+    const pageW = isQuarter ? rawDims.height : rawDims.width;
+    const pageH = isQuarter ? rawDims.width : rawDims.height;
+
+    const aspect =
+      stagedImage.naturalHeight > 0 ? stagedImage.naturalWidth / stagedImage.naturalHeight : 1;
+    const wNorm = 0.32;
+    const hNorm = Math.min(0.8, (wNorm * pageW) / Math.max(0.1, aspect) / Math.max(1, pageH));
+
+    const ann: ImageAnnotation = {
+      id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      pageId: activePageSpec.id,
+      type: 'image',
+      x: Math.max(0, (1 - wNorm) / 2),
+      y: Math.max(0, (1 - hNorm) / 2),
+      width: wNorm,
+      height: hNorm,
+      mimeType: stagedImage.mimeType,
+      fileName: stagedImage.fileName,
+      data: stagedImage.data,
+      previewUrl: stagedImage.previewUrl,
+      color: '#000000',
+    };
+    handleAddAnnotation(ann);
+    setSelectedAnnotationId(ann.id);
+  }, [activePageSpec, handleAddAnnotation, loadState, pageDimensions, stagedImage]);
+
+  const referencePageDims = useMemo(() => {
+    return loadState.status === 'ready' ? loadState.referencePageSize : FALLBACK_PAGE_SIZE;
+  }, [loadState]);
 
   const scale = useMemo(() => {
     const availableWidth = Math.max(240, viewportSize.width - HORIZONTAL_PADDING);
@@ -318,32 +981,35 @@ export function PdfViewer({
 
     if (zoomMode === 'fit-page') {
       const availableHeight = Math.max(240, viewportSize.height - VERTICAL_FIT_PADDING);
-      const widthRatio = availableWidth / Math.max(1, activePageDims.width);
-      const heightRatio = availableHeight / Math.max(1, activePageDims.height);
+      const widthRatio = availableWidth / Math.max(1, referencePageDims.width);
+      const heightRatio = availableHeight / Math.max(1, referencePageDims.height);
       return clampZoom(Math.min(widthRatio, heightRatio));
     }
 
     // fit-width
     const targetWidth = Math.min(availableWidth, MAX_FIT_WIDTH);
-    return clampZoom(targetWidth / Math.max(1, activePageDims.width));
-  }, [activePageDims, customScale, viewportSize, zoomMode]);
+    return clampZoom(targetWidth / Math.max(1, referencePageDims.width));
+  }, [customScale, referencePageDims, viewportSize, zoomMode]);
 
   const scrollToPage = useCallback(
-    (targetPage: number, offsetWithinPagePx?: number) => {
-      if (totalPages <= 0) return;
-      const clamped = Math.min(totalPages, Math.max(1, targetPage));
+    (targetDisplayPage: number, offsetWithinPagePx?: number) => {
+      if (organizedPages.length <= 0) return;
+      const clamped = Math.min(organizedPages.length, Math.max(1, targetDisplayPage));
       setCurrentPage(clamped);
 
       // Eagerly add destination page + immediate neighbors to render window for crisp jump.
-      setRenderWindowPages((prev) => {
+      const targetSpec = organizedPages[clamped - 1];
+      if (!targetSpec) return;
+
+      setRenderWindowIds((prev) => {
         const next = new Set(prev);
-        next.add(clamped);
-        if (clamped > 1) next.add(clamped - 1);
-        if (clamped < totalPages) next.add(clamped + 1);
+        next.add(targetSpec.id);
+        if (clamped > 1) next.add(organizedPages[clamped - 2].id);
+        if (clamped < organizedPages.length) next.add(organizedPages[clamped].id);
         return next;
       });
 
-      const el = pageElementsRef.current.get(clamped);
+      const el = pageElementsRef.current.get(targetSpec.id);
       const container = scrollContainerRef.current;
       if (el && container) {
         const targetTop =
@@ -353,7 +1019,17 @@ export function PdfViewer({
         container.scrollTo({ top: targetTop, behavior: 'auto' });
       }
     },
-    [totalPages],
+    [organizedPages],
+  );
+
+  const handleOpenPageFromGrid = useCallback(
+    (displayPageNumber: number) => {
+      setIsOrganizeMode(false);
+      window.requestAnimationFrame(() => {
+        scrollToPage(displayPageNumber);
+      });
+    },
+    [scrollToPage],
   );
 
   // Debounced full-document text search with AbortController & per-document text cache.
@@ -369,12 +1045,19 @@ export function PdfViewer({
       void searchPdfDocument(loadState.pdfDoc, trimmed, pageTextCacheRef.current, controller.signal)
         .then((matches) => {
           if (controller.signal.aborted) return;
-          setSearchMatches(matches);
+          const activeSourceSet = new Set(organizedPages.map((p) => p.sourcePageNumber));
+          const visibleMatches = matches.filter((m) => activeSourceSet.has(m.pageNumber));
+          setSearchMatches(visibleMatches);
           setActiveMatchIndex(0);
           setIsSearching(false);
-          if (matches.length > 0) {
-            const first = matches[0];
-            scrollToPage(first.pageNumber, first.rect.top * scale);
+          if (visibleMatches.length > 0) {
+            const first = visibleMatches[0];
+            const displayIdx = organizedPages.findIndex(
+              (p) => p.sourcePageNumber === first.pageNumber,
+            );
+            if (displayIdx >= 0) {
+              scrollToPage(displayIdx + 1, first.rect.top * scale);
+            }
           }
         })
         .catch(() => {
@@ -389,7 +1072,7 @@ export function PdfViewer({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [loadState, isSearchOpen, searchQuery, scale, scrollToPage]);
+  }, [loadState, isSearchOpen, searchQuery, scale, organizedPages, scrollToPage]);
 
   const handleSearchQueryChange = useCallback((value: string) => {
     setSearchQuery(value);
@@ -414,9 +1097,15 @@ export function PdfViewer({
       const wrapped = ((index % searchMatches.length) + searchMatches.length) % searchMatches.length;
       setActiveMatchIndex(wrapped);
       const match = searchMatches[wrapped];
-      scrollToPage(match.pageNumber, match.rect.top * scale);
+      const displayIdx = organizedPages.findIndex((p) => p.sourcePageNumber === match.pageNumber);
+      if (displayIdx >= 0) {
+        if (isOrganizeMode) {
+          setIsOrganizeMode(false);
+        }
+        scrollToPage(displayIdx + 1, match.rect.top * scale);
+      }
     },
-    [searchMatches, scale, scrollToPage],
+    [isOrganizeMode, organizedPages, searchMatches, scale, scrollToPage],
   );
 
   const handleNextMatch = useCallback(() => {
@@ -427,7 +1116,7 @@ export function PdfViewer({
     jumpToMatch(activeMatchIndex - 1);
   }, [activeMatchIndex, jumpToMatch]);
 
-  const matchesByPage = useMemo(() => {
+  const matchesBySourcePage = useMemo(() => {
     const map = new Map<number, PdfSearchMatch[]>();
     for (const match of searchMatches) {
       const list = map.get(match.pageNumber);
@@ -443,12 +1132,12 @@ export function PdfViewer({
   const activeMatchId = searchMatches[activeMatchIndex]?.id ?? null;
 
   const handlePrevPage = useCallback(() => {
-    scrollToPage(currentPage - 1);
-  }, [currentPage, scrollToPage]);
+    scrollToPage(clampedCurrentPage - 1);
+  }, [clampedCurrentPage, scrollToPage]);
 
   const handleNextPage = useCallback(() => {
-    scrollToPage(currentPage + 1);
-  }, [currentPage, scrollToPage]);
+    scrollToPage(clampedCurrentPage + 1);
+  }, [clampedCurrentPage, scrollToPage]);
 
   const handleZoomIn = useCallback(() => {
     const nextStep = Math.floor(scale / ZOOM_STEP + 0.001) * ZOOM_STEP + ZOOM_STEP;
@@ -470,9 +1159,9 @@ export function PdfViewer({
     setZoomMode('fit-page');
   }, []);
 
-  const canUseDocumentTools = loadState.status === 'ready' && loadState.numPages > 0;
+  const canUseDocumentTools = loadState.status === 'ready' && organizedPages.length > 0;
 
-  // Global keyboard shortcuts for Command Palette, search, open, navigation, zoom, and sidebar.
+  // Global keyboard shortcuts for Command Palette, search, undo/redo, save, open, navigation, zoom, sidebar.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       const hasModifier = event.ctrlKey || event.metaKey;
@@ -486,7 +1175,7 @@ export function PdfViewer({
 
       if (hasModifier && lowerKey === 'o') {
         event.preventDefault();
-        onOpenAnother();
+        handleRequestOpenAnother();
         return;
       }
 
@@ -497,8 +1186,30 @@ export function PdfViewer({
         return;
       }
 
-      if (isPaletteOpen || !canUseDocumentTools) return;
+      if (hasModifier && lowerKey === 's' && hasChanges) {
+        event.preventDefault();
+        handleOpenSaveDialog();
+        return;
+      }
+
+      if (isPaletteOpen || isSaveDialogOpen || isUnsavedModalOpen || !canUseDocumentTools) return;
       if (isEditableElement(event.target)) return;
+
+      if (hasModifier && lowerKey === 'z' && !event.shiftKey) {
+        if (canUndo) {
+          event.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
+
+      if (hasModifier && (lowerKey === 'y' || (lowerKey === 'z' && event.shiftKey))) {
+        if (canRedo) {
+          event.preventDefault();
+          handleRedo();
+        }
+        return;
+      }
 
       if (hasModifier && (event.key === '=' || event.key === '+')) {
         event.preventDefault();
@@ -520,24 +1231,38 @@ export function PdfViewer({
 
       if (hasModifier || event.altKey) return;
 
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedAnnotationId) {
+        event.preventDefault();
+        handleDeleteAnnotation(selectedAnnotationId);
+        return;
+      }
+
       switch (event.key) {
         case 'ArrowLeft':
         case 'PageUp':
-          event.preventDefault();
-          handlePrevPage();
+          if (!isOrganizeMode) {
+            event.preventDefault();
+            handlePrevPage();
+          }
           break;
         case 'ArrowRight':
         case 'PageDown':
-          event.preventDefault();
-          handleNextPage();
+          if (!isOrganizeMode) {
+            event.preventDefault();
+            handleNextPage();
+          }
           break;
         case 'Home':
-          event.preventDefault();
-          scrollToPage(1);
+          if (!isOrganizeMode) {
+            event.preventDefault();
+            scrollToPage(1);
+          }
           break;
         case 'End':
-          event.preventDefault();
-          scrollToPage(totalPages);
+          if (!isOrganizeMode) {
+            event.preventDefault();
+            scrollToPage(totalPages);
+          }
           break;
         case '+':
         case '=':
@@ -562,19 +1287,102 @@ export function PdfViewer({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     canUseDocumentTools,
+    canUndo,
+    canRedo,
+    hasChanges,
+    isOrganizeMode,
     isPaletteOpen,
+    isSaveDialogOpen,
+    isUnsavedModalOpen,
     totalPages,
-    onOpenAnother,
+    handleRequestOpenAnother,
+    handleUndo,
+    handleRedo,
+    handleOpenSaveDialog,
     handlePrevPage,
     handleNextPage,
     handleZoomIn,
     handleZoomOut,
     handleFitWidth,
     scrollToPage,
+    selectedAnnotationId,
+    handleDeleteAnnotation,
   ]);
 
   const commands = useMemo<CommandItem[]>(() => {
     return [
+      {
+        id: 'toggle-organize',
+        label: isOrganizeMode ? 'Kembali ke mode baca' : 'Buka grid atur halaman',
+        group: 'Halaman',
+        keywords: ['organize', 'atur', 'grid', 'reorder', 'urutkan'],
+        icon: LayoutGrid,
+        disabled: !canUseDocumentTools,
+        onSelect: () => setIsOrganizeMode((v) => !v),
+      },
+      {
+        id: 'rotate-current-cw',
+        label: `Putar halaman ${clampedCurrentPage} kanan 90°`,
+        group: 'Halaman',
+        keywords: ['rotate', 'putar', '90', 'kanan'],
+        icon: RotateCw,
+        disabled: !activePageSpec,
+        onSelect: () => {
+          if (activePageSpec) handleRotatePage(activePageSpec.id, 90);
+        },
+      },
+      {
+        id: 'rotate-current-ccw',
+        label: `Putar halaman ${clampedCurrentPage} kiri 90°`,
+        group: 'Halaman',
+        keywords: ['rotate', 'putar', '270', 'kiri'],
+        icon: RotateCcw,
+        disabled: !activePageSpec,
+        onSelect: () => {
+          if (activePageSpec) handleRotatePage(activePageSpec.id, -90);
+        },
+      },
+      {
+        id: 'delete-current-page',
+        label: `Hapus halaman ${clampedCurrentPage}`,
+        group: 'Halaman',
+        keywords: ['delete', 'hapus', 'remove'],
+        icon: Trash2,
+        disabled: !activePageSpec || organizedPages.length <= 1,
+        onSelect: () => {
+          if (activePageSpec) handleDeletePage(activePageSpec.id);
+        },
+      },
+      {
+        id: 'undo-organize',
+        label: 'Urungkan perubahan halaman (Undo)',
+        group: 'Riwayat',
+        keywords: ['undo', 'urungkan', 'batal'],
+        shortcut: ['Ctrl', 'Z'],
+        icon: Undo2,
+        disabled: !canUndo,
+        onSelect: handleUndo,
+      },
+      {
+        id: 'redo-organize',
+        label: 'Ulangi perubahan halaman (Redo)',
+        group: 'Riwayat',
+        keywords: ['redo', 'ulangi'],
+        shortcut: ['Ctrl', 'Y'],
+        icon: Redo2,
+        disabled: !canRedo,
+        onSelect: handleRedo,
+      },
+      {
+        id: 'save-organized',
+        label: 'Simpan PDF hasil perubahan',
+        group: 'Dokumen',
+        keywords: ['save', 'simpan', 'export', 'ekspor'],
+        shortcut: ['Ctrl', 'S'],
+        icon: Download,
+        disabled: !hasChanges || isSaving,
+        onSelect: handleOpenSaveDialog,
+      },
       {
         id: 'search-text',
         label: 'Cari teks dalam PDF',
@@ -602,7 +1410,7 @@ export function PdfViewer({
         keywords: ['open', 'file', 'buka', 'ganti'],
         shortcut: ['Ctrl', 'O'],
         icon: FolderOpen,
-        onSelect: onOpenAnother,
+        onSelect: handleRequestOpenAnother,
       },
       {
         id: 'zoom-in',
@@ -650,7 +1458,7 @@ export function PdfViewer({
         keywords: ['next', 'lanjut', 'halaman'],
         shortcut: ['→'],
         icon: ChevronRight,
-        disabled: !canUseDocumentTools || currentPage >= totalPages,
+        disabled: !canUseDocumentTools || clampedCurrentPage >= totalPages,
         onSelect: handleNextPage,
       },
       {
@@ -660,7 +1468,7 @@ export function PdfViewer({
         keywords: ['prev', 'kembali', 'halaman'],
         shortcut: ['←'],
         icon: ChevronLeft,
-        disabled: !canUseDocumentTools || currentPage <= 1,
+        disabled: !canUseDocumentTools || clampedCurrentPage <= 1,
         onSelect: handlePrevPage,
       },
       {
@@ -669,39 +1477,49 @@ export function PdfViewer({
         group: 'Dokumen',
         keywords: ['home', 'tutup', 'close'],
         icon: ArrowLeft,
-        onSelect: onClose,
+        onSelect: handleRequestClose,
       },
     ];
   }, [
+    activePageSpec,
+    canRedo,
+    canUndo,
     canUseDocumentTools,
-    isSidebarOpen,
-    onOpenAnother,
-    scale,
+    clampedCurrentPage,
+    handleDeletePage,
+    handleFitPage,
+    handleFitWidth,
+    handleNextPage,
+    handleOpenSaveDialog,
+    handlePrevPage,
+    handleRedo,
+    handleRequestClose,
+    handleRequestOpenAnother,
+    handleRotatePage,
+    handleUndo,
     handleZoomIn,
     handleZoomOut,
-    handleFitWidth,
-    handleFitPage,
-    currentPage,
+    hasChanges,
+    isOrganizeMode,
+    isSaving,
+    isSidebarOpen,
+    organizedPages.length,
+    scale,
     totalPages,
-    handleNextPage,
-    handlePrevPage,
-    onClose,
   ]);
 
-  const pageNumbers = useMemo(() => {
-    if (loadState.status !== 'ready') return [];
-    return Array.from({ length: loadState.numPages }, (_, index) => index + 1);
-  }, [loadState]);
+  const iconHeaderBtn =
+    'inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-border bg-base text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40';
 
   return (
     <div className="flex h-screen flex-col bg-base text-text">
       <header className="shrink-0 border-b border-border bg-surface">
-        <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
             <Button
               variant="secondary"
-              onClick={onClose}
-              disabled={isOpeningAnother}
+              onClick={handleRequestClose}
+              disabled={isOpeningAnother || isSaving}
               className="shrink-0 px-3"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -727,29 +1545,121 @@ export function PdfViewer({
             )}
 
             <div className="min-w-0 pl-1">
-              <h1 className="truncate text-sm font-medium text-text">{openedDoc.name}</h1>
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-sm font-medium text-text">{openedDoc.name}</h1>
+                {isDirty ? (
+                  <span
+                    role="status"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                    Belum disimpan
+                  </span>
+                ) : hasEditsFromOriginal ? (
+                  <span className="shrink-0 rounded border border-border bg-base px-1.5 py-0.5 text-[11px] text-text-secondary">
+                    Tersimpan
+                  </span>
+                ) : null}
+              </div>
               <p className="font-mono-tabular text-xs text-text-secondary">
-                Halaman {currentPage} / {totalPages} &middot; {formatFileSize(openedDoc.size)}
+                Halaman {clampedCurrentPage} / {totalPages} &middot; {formatFileSize(openedDoc.size)}
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {canUseDocumentTools && (
-              <button
-                type="button"
-                onClick={() => setIsSearchOpen((open) => !open)}
-                aria-expanded={isSearchOpen}
-                aria-label="Cari teks dalam PDF"
-                title="Cari teks (Ctrl+F)"
-                className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border transition-colors ${
-                  isSearchOpen
-                    ? 'border-accent/50 bg-surface-elevated text-accent'
-                    : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
-                }`}
-              >
-                <Search className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={!canUndo || isSaving}
+                  aria-label="Urungkan perubahan halaman"
+                  title="Undo (Ctrl+Z)"
+                  className={iconHeaderBtn}
+                >
+                  <Undo2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={!canRedo || isSaving}
+                  aria-label="Ulangi perubahan halaman"
+                  title="Redo (Ctrl+Y)"
+                  className={iconHeaderBtn}
+                >
+                  <Redo2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsOrganizeMode((v) => !v)}
+                  aria-pressed={isOrganizeMode}
+                  aria-label={isOrganizeMode ? 'Kembali ke mode baca' : 'Buka grid atur halaman'}
+                  title="Mode grid atur halaman"
+                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                    isOrganizeMode
+                      ? 'border-accent/50 bg-surface-elevated text-accent'
+                      : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
+                  }`}
+                >
+                  <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden lg:inline">Atur Halaman</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOrganizeMode(false);
+                    setIsAnnotationPanelOpen((open) => !open);
+                  }}
+                  aria-expanded={isAnnotationPanelOpen && !isOrganizeMode}
+                  aria-controls="pdf-annotation-panel"
+                  aria-label={isAnnotationPanelOpen ? 'Tutup panel anotasi' : 'Buka panel anotasi'}
+                  title="Panel teks, gambar & anotasi"
+                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                    isAnnotationPanelOpen && !isOrganizeMode
+                      ? 'border-accent/50 bg-surface-elevated text-accent'
+                      : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
+                  }`}
+                >
+                  <PenTool className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden lg:inline">Anotasi</span>
+                </button>
+
+                {hasChanges && (
+                  <Button
+                    variant="primary"
+                    onClick={handleOpenSaveDialog}
+                    disabled={isSaving}
+                    className="shrink-0 px-3"
+                  >
+                    {isSaving ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isSaving ? 'Menyimpan...' : 'Simpan PDF'}
+                    </span>
+                  </Button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen((open) => !open)}
+                  aria-expanded={isSearchOpen}
+                  aria-label="Cari teks dalam PDF"
+                  title="Cari teks (Ctrl+F)"
+                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border transition-colors ${
+                    isSearchOpen
+                      ? 'border-accent/50 bg-surface-elevated text-accent'
+                      : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
+                  }`}
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </>
             )}
 
             <button
@@ -757,7 +1667,7 @@ export function PdfViewer({
               onClick={() => setIsPaletteOpen(true)}
               aria-label="Buka Command Palette"
               title="Command Palette (Ctrl+K)"
-              className="hidden min-h-[44px] items-center gap-2 rounded-lg border border-border bg-base px-3 text-xs text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text md:inline-flex"
+              className="hidden min-h-[44px] items-center gap-2 rounded-lg border border-border bg-base px-3 text-xs text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text xl:inline-flex"
             >
               <span>Perintah</span>
               <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono-tabular text-[11px] text-text-secondary">
@@ -767,8 +1677,8 @@ export function PdfViewer({
 
             <Button
               variant="secondary"
-              onClick={onOpenAnother}
-              disabled={isOpeningAnother}
+              onClick={handleRequestOpenAnother}
+              disabled={isOpeningAnother || isSaving}
               className="shrink-0"
             >
               {isOpeningAnother ? (
@@ -784,24 +1694,45 @@ export function PdfViewer({
         </div>
       </header>
 
-      {externalError && (
+      {(externalError || saveErrorMessage) && (
         <div className="shrink-0 border-b border-error/30 bg-error/10 px-4 py-2.5 sm:px-6">
           <div
             role="alert"
             className="mx-auto flex w-full max-w-6xl items-center gap-2.5 text-xs text-error"
           >
             <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="flex-1">{externalError}</span>
-            {onDismissExternalError && (
-              <button
-                type="button"
-                onClick={onDismissExternalError}
-                aria-label="Tutup pesan kesalahan"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/15"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
+            <span className="flex-1">{saveErrorMessage ?? externalError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSaveErrorMessage(null);
+                onDismissExternalError?.();
+              }}
+              aria-label="Tutup pesan kesalahan"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/15"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {saveSuccessMessage && (
+        <div className="shrink-0 border-b border-accent/30 bg-accent/10 px-4 py-2.5 sm:px-6">
+          <div
+            role="status"
+            className="mx-auto flex w-full max-w-6xl items-center gap-2.5 text-xs text-text"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <span className="flex-1">{saveSuccessMessage}</span>
+            <button
+              type="button"
+              onClick={() => setSaveSuccessMessage(null)}
+              aria-label="Tutup notifikasi simpan"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-elevated hover:text-text"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
       )}
@@ -821,16 +1752,19 @@ export function PdfViewer({
       )}
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {canUseDocumentTools && (
+        {canUseDocumentTools && !isOrganizeMode && (
           <ThumbnailSidebar
             pdfDoc={loadState.pdfDoc}
-            numPages={loadState.numPages}
-            currentPage={currentPage}
+            pages={organizedPages}
+            currentPage={clampedCurrentPage}
             defaultPageSize={loadState.defaultPageSize}
             pageDimensions={pageDimensions}
             isOpen={isSidebarOpen}
             onCloseMobile={() => setIsSidebarOpen(false)}
             onSelectPage={scrollToPage}
+            onRotatePage={handleRotatePage}
+            onDeletePage={handleDeletePage}
+            onReorderPages={handleReorderPages}
           />
         )}
 
@@ -871,7 +1805,7 @@ export function PdfViewer({
             </div>
           )}
 
-          {loadState.status === 'ready' && loadState.numPages === 0 && (
+          {loadState.status === 'ready' && organizedPages.length === 0 && (
             <div className="flex h-full min-h-[320px] items-center justify-center px-6 text-center">
               <div className="space-y-3">
                 <p className="text-sm text-text-secondary">Dokumen ini tidak memiliki halaman.</p>
@@ -882,31 +1816,93 @@ export function PdfViewer({
             </div>
           )}
 
-          {loadState.status === 'ready' && loadState.numPages > 0 && (
-            <div className="flex min-w-max flex-col items-center gap-5 px-4 pt-6 pb-24 sm:px-6 sm:pt-8">
-              {pageNumbers.map((pageNumber) => (
+          {loadState.status === 'ready' && organizedPages.length > 0 && isOrganizeMode && (
+            <OrganizePagesGrid
+              pdfDoc={loadState.pdfDoc}
+              pages={organizedPages}
+              defaultPageSize={loadState.defaultPageSize}
+              pageDimensions={pageDimensions}
+              onRotatePage={handleRotatePage}
+              onDeletePage={handleDeletePage}
+              onMovePage={handleMovePage}
+              onReorderPages={handleReorderPages}
+              onOpenPageInReader={handleOpenPageFromGrid}
+            />
+          )}
+
+          {loadState.status === 'ready' && organizedPages.length > 0 && !isOrganizeMode && (
+            <div className="flex min-w-max flex-col items-center gap-6 px-4 pt-6 pb-24 sm:px-6 sm:pt-8">
+              {organizedPages.map((spec, index) => (
                 <PdfPageCanvas
-                  key={pageNumber}
+                  key={spec.id}
                   pdfDoc={loadState.pdfDoc}
-                  pageNumber={pageNumber}
+                  pageId={spec.id}
+                  displayPageNumber={index + 1}
+                  sourcePageNumber={spec.sourcePageNumber}
+                  rotationDelta={spec.rotationDelta}
                   scale={scale}
-                  dimensions={pageDimensions[pageNumber] ?? loadState.defaultPageSize}
-                  isInRenderWindow={renderWindowPages.has(pageNumber)}
-                  pageMatches={matchesByPage.get(pageNumber)}
+                  dimensions={pageDimensions[spec.sourcePageNumber] ?? loadState.defaultPageSize}
+                  isInRenderWindow={renderWindowIds.has(spec.id)}
+                  canDelete={organizedPages.length > 1}
+                  canMoveUp={index > 0}
+                  canMoveDown={index < organizedPages.length - 1}
+                  isDragging={draggingPageId === spec.id}
+                  isDragOver={dragOverPageId === spec.id && draggingPageId !== spec.id}
+                  activeTool={activeTool}
+                  toolSettings={toolSettings}
+                  stagedImage={stagedImage}
+                  pageAnnotations={annotationsByPageId.get(spec.id) ?? []}
+                  selectedAnnotationId={selectedAnnotationId}
+                  pageMatches={matchesBySourcePage.get(spec.sourcePageNumber)}
                   activeMatchId={activeMatchId}
                   onDimensionsResolved={handleDimensionsResolved}
                   registerElement={registerElement}
+                  onRotate={handleRotatePage}
+                  onDelete={handleDeletePage}
+                  onMove={handleMovePage}
+                  onDragStart={handleCanvasDragStart}
+                  onDragOver={handleCanvasDragOver}
+                  onDrop={handleCanvasDrop}
+                  onDragEnd={handleCanvasDragEnd}
+                  onSelectAnnotation={setSelectedAnnotationId}
+                  onAddAnnotation={handleAddAnnotation}
+                  onMoveAnnotation={handleMoveAnnotation}
+                  onResizeAnnotation={handleResizeAnnotation}
                 />
               ))}
             </div>
           )}
         </main>
+
+        {canUseDocumentTools && !isOrganizeMode && (
+          <AnnotationPanel
+            isOpen={isAnnotationPanelOpen}
+            currentPage={clampedCurrentPage}
+            activeTool={activeTool}
+            toolSettings={toolSettings}
+            stagedImage={stagedImage}
+            annotations={annotations}
+            currentPageAnnotations={currentPageAnnotations}
+            selectedAnnotation={selectedAnnotation}
+            hasChanges={hasChanges}
+            isSaving={isSaving}
+            onClose={() => setIsAnnotationPanelOpen(false)}
+            onSelectTool={handleSelectTool}
+            onUpdateToolSettings={handleUpdateToolSettings}
+            onPickImage={() => void handlePickImage()}
+            onInsertStagedImageOnCurrentPage={handleInsertStagedImageOnCurrentPage}
+            onSelectAnnotation={setSelectedAnnotationId}
+            onUpdateAnnotation={handleUpdateAnnotation}
+            onDeleteAnnotation={handleDeleteAnnotation}
+            onSavePdf={handleOpenSaveDialog}
+          />
+        )}
       </div>
 
-      {canUseDocumentTools && (
+      {canUseDocumentTools && !isOrganizeMode && (
         <ViewerToolbar
-          currentPage={currentPage}
-          numPages={loadState.numPages}
+          currentPage={clampedCurrentPage}
+          numPages={totalPages}
           scale={scale}
           zoomMode={zoomMode}
           canZoomOut={scale > MIN_ZOOM + 0.001}
@@ -929,6 +1925,55 @@ export function PdfViewer({
           onClose={() => setIsPaletteOpen(false)}
         />
       )}
+
+      {isSaveDialogOpen && (
+        <SavePdfDialog
+          isOpen={isSaveDialogOpen}
+          sourceName={openedDoc.name}
+          defaultFileName={buildOrganizedPdfFileName(openedDoc.name)}
+          pageCount={organizedPages.length}
+          changeSummary={
+            loadState.status === 'ready'
+              ? buildEditChangeSummary(organizedPages, loadState.numPages, annotations)
+              : undefined
+          }
+          confirmLabel={pendingNavigation ? 'Simpan & Keluar' : 'Simpan PDF Baru'}
+          isSaving={isSaving}
+          progress={exportProgress}
+          errorMessage={saveErrorMessage}
+          onClose={() => {
+            setIsSaveDialogOpen(false);
+            setPendingNavigation(null);
+            setSaveErrorMessage(null);
+          }}
+          onConfirmSave={(name) => void handleConfirmSavePdf(name)}
+        />
+      )}
+
+      <UnsavedChangesModal
+        isOpen={isUnsavedModalOpen}
+        title="Perubahan belum disimpan"
+        description={
+          pendingNavigation === 'open-another'
+            ? 'Dokumen saat ini memiliki perubahan yang belum disimpan. Yakin ingin membuka file lain tanpa menyimpan?'
+            : 'Dokumen ini memiliki perubahan yang belum disimpan. Yakin ingin kembali ke beranda tanpa menyimpan?'
+        }
+        summary={
+          loadState.status === 'ready'
+            ? buildEditChangeSummary(organizedPages, loadState.numPages, annotations)
+            : undefined
+        }
+        canSave={organizedPages.length > 0}
+        saveLabel="Simpan"
+        discardLabel="Keluar"
+        isSaving={isSaving}
+        onCancel={() => {
+          setIsUnsavedModalOpen(false);
+          setPendingNavigation(null);
+        }}
+        onDiscard={handleConfirmDiscardAndLeave}
+        onSave={handleSaveFromUnsavedModal}
+      />
     </div>
   );
 }

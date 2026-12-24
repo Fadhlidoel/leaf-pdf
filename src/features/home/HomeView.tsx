@@ -19,6 +19,8 @@ import type { OpenedPdfDocument } from './types.ts';
 
 interface HomeViewProps {
   onOpenDocument: (doc: OpenedPdfDocument) => void;
+  onOpenMerge: () => void;
+  onOpenSplit: () => void;
 }
 
 type OpenState =
@@ -50,7 +52,7 @@ const TOOLS: ToolItem[] = [
     description: 'Satukan beberapa file berurutan.',
     accentClass: 'bg-info',
     icon: Layers,
-    available: false,
+    available: true,
   },
   {
     id: 'split',
@@ -58,7 +60,7 @@ const TOOLS: ToolItem[] = [
     description: 'Ambil atau pisahkan halaman tertentu.',
     accentClass: 'bg-info',
     icon: Scissors,
-    available: false,
+    available: true,
   },
   {
     id: 'compress',
@@ -86,7 +88,7 @@ const TOOLS: ToolItem[] = [
   },
 ];
 
-export function HomeView({ onOpenDocument }: HomeViewProps) {
+export function HomeView({ onOpenDocument, onOpenMerge, onOpenSplit }: HomeViewProps) {
   const [openState, setOpenState] = useState<OpenState>({ status: 'idle' });
   const [isDragActive, setIsDragActive] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -172,8 +174,28 @@ export function HomeView({ onOpenDocument }: HomeViewProps) {
           void handlePickFile();
         },
       },
+      {
+        id: 'home-merge-pdf',
+        label: 'Gabung beberapa file PDF',
+        group: 'Alat PDF',
+        keywords: ['merge', 'gabung', 'combine', 'satukan', 'multi'],
+        icon: Layers,
+        onSelect: () => {
+          onOpenMerge();
+        },
+      },
+      {
+        id: 'home-split-pdf',
+        label: 'Pisah atau ekstrak halaman PDF',
+        group: 'Alat PDF',
+        keywords: ['split', 'pisah', 'extract', 'ekstrak', 'halaman', 'rentang'],
+        icon: Scissors,
+        onSelect: () => {
+          onOpenSplit();
+        },
+      },
     ],
-    [handlePickFile],
+    [handlePickFile, onOpenMerge, onOpenSplit],
   );
 
   function handleDragEnter(event: DragEvent<HTMLElement>) {
@@ -368,7 +390,15 @@ export function HomeView({ onOpenDocument }: HomeViewProps) {
                       key={tool.id}
                       type="button"
                       disabled={!tool.available || isLoading}
-                      onClick={tool.available ? handlePickFile : undefined}
+                      onClick={
+                        tool.available
+                          ? tool.id === 'merge'
+                            ? onOpenMerge
+                            : tool.id === 'split'
+                              ? onOpenSplit
+                              : handlePickFile
+                          : undefined
+                      }
                       className={`group flex min-h-[104px] flex-col justify-between bg-surface p-5 text-left transition-colors ${
                         tool.available
                           ? 'hover:bg-surface-elevated focus-visible:relative focus-visible:z-10'
