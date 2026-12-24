@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   AlertCircle,
+  ArrowLeftRight,
+  FileOutput,
   FilePlus2,
   FileText,
   FolderOpen,
+  ImagePlus,
   Layers,
   Loader2,
   Lock,
@@ -15,12 +18,14 @@ import {
 import { Button, CommandPalette, type CommandItem } from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
 import { inspectPdfBytes, validatePdfFile } from '../../services/pdf';
+import type { ConvertDirection } from '../convert';
 import type { OpenedPdfDocument } from './types.ts';
 
 interface HomeViewProps {
   onOpenDocument: (doc: OpenedPdfDocument) => void;
   onOpenMerge: () => void;
   onOpenSplit: () => void;
+  onOpenConvert: (direction?: ConvertDirection) => void;
 }
 
 type OpenState =
@@ -63,6 +68,14 @@ const TOOLS: ToolItem[] = [
     available: true,
   },
   {
+    id: 'convert',
+    label: 'Gambar ↔ PDF',
+    description: 'Konversi gambar ke PDF atau PDF ke PNG/JPG.',
+    accentClass: 'bg-accent',
+    icon: ArrowLeftRight,
+    available: true,
+  },
+  {
     id: 'compress',
     label: 'Kompres PDF',
     description: 'Kecilkan ukuran file untuk berbagi.',
@@ -88,7 +101,12 @@ const TOOLS: ToolItem[] = [
   },
 ];
 
-export function HomeView({ onOpenDocument, onOpenMerge, onOpenSplit }: HomeViewProps) {
+export function HomeView({
+  onOpenDocument,
+  onOpenMerge,
+  onOpenSplit,
+  onOpenConvert,
+}: HomeViewProps) {
   const [openState, setOpenState] = useState<OpenState>({ status: 'idle' });
   const [isDragActive, setIsDragActive] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -194,8 +212,28 @@ export function HomeView({ onOpenDocument, onOpenMerge, onOpenSplit }: HomeViewP
           onOpenSplit();
         },
       },
+      {
+        id: 'home-image-to-pdf',
+        label: 'Konversi gambar (PNG/JPG/WebP) ke PDF',
+        group: 'Alat PDF',
+        keywords: ['convert', 'konversi', 'image', 'gambar', 'png', 'jpg', 'jpeg', 'webp', 'pdf'],
+        icon: ImagePlus,
+        onSelect: () => {
+          onOpenConvert('image-to-pdf');
+        },
+      },
+      {
+        id: 'home-pdf-to-image',
+        label: 'Konversi PDF ke gambar (PNG/JPEG)',
+        group: 'Alat PDF',
+        keywords: ['convert', 'konversi', 'export', 'ekspor', 'pdf', 'gambar', 'image', 'png', 'jpg'],
+        icon: FileOutput,
+        onSelect: () => {
+          onOpenConvert('pdf-to-image');
+        },
+      },
     ],
-    [handlePickFile, onOpenMerge, onOpenSplit],
+    [handlePickFile, onOpenConvert, onOpenMerge, onOpenSplit],
   );
 
   function handleDragEnter(event: DragEvent<HTMLElement>) {
@@ -396,7 +434,9 @@ export function HomeView({ onOpenDocument, onOpenMerge, onOpenSplit }: HomeViewP
                             ? onOpenMerge
                             : tool.id === 'split'
                               ? onOpenSplit
-                              : handlePickFile
+                              : tool.id === 'convert'
+                                ? () => onOpenConvert('image-to-pdf')
+                                : handlePickFile
                           : undefined
                       }
                       className={`group flex min-h-[104px] flex-col justify-between bg-surface p-5 text-left transition-colors ${

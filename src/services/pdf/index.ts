@@ -9,6 +9,21 @@ export {
   mapVisualPointToPdf,
   mapVisualRectToPdf,
 } from './annotate.ts';
+export {
+  buildPdfImagesZipFileName,
+  buildPdfPageImageFileName,
+  buildSuggestedImagePdfFileName,
+  computeImagePdfPageLayout,
+  convertImagesToPdf,
+  convertPdfPagesToImages,
+  detectImageFormat,
+  getImageMimeType,
+  MARGIN_PT_MAP,
+  packageImagesAsZip,
+  readImageDimensions,
+  renderPdfPageToImage,
+  validateImageFile,
+} from './convert.ts';
 export { createSamplePdf } from './sample.ts';
 export {
   getPdfDocumentPageMetrics,
@@ -39,6 +54,7 @@ export {
   splitPdfToSinglePages,
 } from './split.ts';
 export { hasPdfSignature, validatePdfFile } from './validate.ts';
+export { createStoreZip } from './zip.ts';
 export { PDF_WORKER_SRC } from './worker.ts';
 export type {
   PDFDocumentProxy,
@@ -83,7 +99,22 @@ export type {
   SinglePageSplitFile,
   SplitPdfSource,
 } from './split.ts';
+export type {
+  ImageToPdfMargin,
+  ImageToPdfOptions,
+  ImageToPdfOrientation,
+  ImageToPdfPageSize,
+  ImageToPdfResult,
+  ImageToPdfSource,
+  ImageValidationOutcome,
+  PdfImageOutputFormat,
+  PdfToImageOptions,
+  PdfToImageProgress,
+  RenderedPdfPageImage,
+  SupportedImageFormat,
+} from './convert.ts';
 export type { PdfValidationOutcome } from './validate.ts';
+export type { ZipEntryInput } from './zip.ts';
 
 /**
  * End-to-end smoke loader: creates a sample PDF via pdf-lib and parses it via pdfjs-dist.

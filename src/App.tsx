@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fileService } from './services/file';
 import { inspectPdfBytes, validatePdfFile } from './services/pdf';
 import { HomeView, type OpenedPdfDocument } from './features/home';
+import { ConvertView, type ConvertDirection } from './features/convert';
 import { MergeView } from './features/merge';
 import { SplitView } from './features/split';
 import { PdfViewer } from './features/viewer';
@@ -10,6 +11,7 @@ type ActiveView =
   | { type: 'home' }
   | { type: 'merge' }
   | { type: 'split' }
+  | { type: 'convert'; direction: ConvertDirection }
   | { type: 'viewer'; document: OpenedPdfDocument };
 
 function App() {
@@ -93,11 +95,24 @@ function App() {
     );
   }
 
+  if (activeView.type === 'convert') {
+    return (
+      <ConvertView
+        initialDirection={activeView.direction}
+        onBack={() => setActiveView({ type: 'home' })}
+        onOpenConvertedDocument={openDocumentSession}
+      />
+    );
+  }
+
   return (
     <HomeView
       onOpenDocument={openDocumentSession}
       onOpenMerge={() => setActiveView({ type: 'merge' })}
       onOpenSplit={() => setActiveView({ type: 'split' })}
+      onOpenConvert={(direction = 'image-to-pdf') =>
+        setActiveView({ type: 'convert', direction })
+      }
     />
   );
 }
