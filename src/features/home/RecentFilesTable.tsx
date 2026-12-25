@@ -1,19 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   FileText,
-  FolderOpen,
+  Folder,
   Loader2,
-  MoreHorizontal,
+  Plus,
   RotateCw,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
+import { Button } from '../../components';
+import { extractFolderName } from '../../services/file';
 import type { RecentFileEntry } from '../../services/recentFiles';
 import { formatFileSize } from './types.ts';
 
 interface RecentFilesTableProps {
   title: string;
   entries: RecentFileEntry[];
+  totalCount?: number;
+  activeFolderFilter?: string | null;
+  onClearFolderFilter?: () => void;
   isLoading: boolean;
   loadError: string | null;
   openingFileId: string | null;
@@ -21,23 +29,42 @@ interface RecentFilesTableProps {
   emptyMessage?: string;
   emptyActionLabel?: string;
   onEmptyAction?: () => void;
+  onOpenPdf?: () => void;
   onRetryLoad: () => void;
   onOpenEntry: (entry: RecentFileEntry) => void;
   onRemoveEntry: (id: string) => void;
   onClearAll: () => void;
 }
 
-const dateFormatter = new Intl.DateTimeFormat('id-ID', {
-  day: '2-digit',
-  month: 'short',
-  year: 'numeric',
+const timeFormatter = new Intl.DateTimeFormat('en-US', {
   hour: '2-digit',
   minute: '2-digit',
 });
 
-function formatLastEdited(timestamp: number): string {
+const dateFormatter = new Intl.DateTimeFormat('en-US', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+});
+
+function formatRelativeDate(timestamp: number): string {
   try {
-    return dateFormatter.format(new Date(timestamp));
+    const date = new Date(timestamp);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+    if (
+      date.getFullYear() === now.getFullYear() &&
+      date.getMonth() === now.getMonth() &&
+      date.getDate() === now.getDate()
+    ) {
+      return `Today, ${timeFormatter.format(date)}`;
+    }
+    if (diffDays === 1) return 'Yesterday';
+    if (diffDays > 1 && diffDays < 7) return `${diffDays} days ago`;
+    if (diffDays >= 7 && diffDays < 14) return 'Last week';
+    return dateFormatter.format(date);
   } catch {
     return '-';
   }
@@ -46,70 +73,67 @@ function formatLastEdited(timestamp: number): string {
 export function RecentFilesTable({
   title,
   entries,
+  totalCount,
+  activeFolderFilter = null,
+  onClearFolderFilter,
   isLoading,
   loadError,
   openingFileId,
   failedFileErrors,
-  emptyMessage = 'Belum ada file. File yang kamu buka akan muncul di sini.',
+  emptyMessage = 'Belum ada riwayat file PDF. Tarik file ke sini atau klik Open PDF.',
   emptyActionLabel,
   onEmptyAction,
+  onOpenPdf,
   onRetryLoad,
   onOpenEntry,
   onRemoveEntry,
   onClearAll,
 }: RecentFilesTableProps) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
-  const triggerRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+  const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
 
-  useEffect(() => {
-    if (!openMenuId) return;
-
-    function closeAndRestoreFocus(restoreFocus: boolean) {
-      const trigger = triggerRefs.current.get(openMenuId!);
-      setOpenMenuId(null);
-      if (restoreFocus && trigger && trigger.isConnected) {
-        trigger.focus();
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeAndRestoreFocus(true);
-      }
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      const target = event.target as Node | null;
-      if (menuContainerRef.current && target && !menuContainerRef.current.contains(target)) {
-        closeAndRestoreFocus(false);
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('mousedown', handlePointerDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('mousedown', handlePointerDown);
-    };
-  }, [openMenuId]);
+  const badgeCount = typeof totalCount === 'number' ? totalCount : entries.length;
 
   return (
     <section aria-labelledby="recent-files-heading" className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="recent-files-heading" className="text-base font-semibold text-text">
-          {title}
-        </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h2 id="recent-files-heading" className="text-[14px] font-semibold text-text">
+            {title}
+          </h2>
+          {!isLoading && !loadError && badgeCount > 0 && (
+            <span className="rounded-full border border-border bg-surface-elevated px-2 py-0.5 font-mono-tabular text-[11px] font-medium text-text-secondary">
+              {badgeCount}
+            </span>
+          )}
+          {activeFolderFilter && onClearFolderFilter && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-text">
+              <Folder className="h-3 w-3 text-accent" aria-hidden="true" />
+              <span className="max-w-[180px] truncate" title={activeFolderFilter}>
+                {extractFolderName(activeFolderFilter)}
+              </span>
+              <button
+                type="button"
+                onClick={onClearFolderFilter}
+                aria-label="Hapus filter folder"
+                className="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-text-secondary hover:bg-hover hover:text-text"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </span>
+          )}
+        </div>
 
         {!isLoading && !loadError && entries.length > 0 && (
-          <button
-            type="button"
-            onClick={onClearAll}
-            className="inline-flex min-h-[36px] items-center rounded-md px-2.5 text-[13px] font-medium text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-error active:bg-base"
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setIsConfirmClearOpen(true)}
+            className="h-8 px-3 text-xs text-text-secondary hover:text-error"
           >
-            Hapus riwayat
-          </button>
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Clear history</span>
+          </Button>
         )}
       </div>
 
@@ -117,7 +141,7 @@ export function RecentFilesTable({
       {isLoading && (
         <div
           role="status"
-          className="flex items-center justify-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-10 text-sm text-text-secondary"
+          className="flex items-center justify-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-10 text-[13px] text-text-secondary"
         >
           <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
           <span>Memuat riwayat file terakhir...</span>
@@ -128,80 +152,98 @@ export function RecentFilesTable({
       {!isLoading && loadError && (
         <div
           role="alert"
-          className="flex flex-col items-start justify-between gap-3 rounded-lg border border-error/40 bg-error/10 px-4 py-4 sm:flex-row sm:items-center"
+          className="flex flex-col items-start justify-between gap-3 rounded-lg border border-error/40 bg-[var(--status-error-bg)] px-4 py-3.5 sm:flex-row sm:items-center"
         >
-          <div className="flex items-start gap-2.5 text-sm text-error">
+          <div className="flex items-start gap-2.5 text-[13px] text-error">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-medium">Gagal memuat riwayat file</p>
               <p className="mt-0.5 text-xs text-text-secondary">{loadError}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onRetryLoad}
-            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[13px] font-medium text-text transition-colors duration-150 hover:bg-surface-elevated"
-          >
+          <Button variant="secondary" size="sm" onClick={onRetryLoad}>
             <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Coba lagi</span>
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* Empty state */}
+      {/* Empty state — Dropzone with Open PDF CTA */}
       {!isLoading && !loadError && entries.length === 0 && (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-surface px-6 py-12 text-center">
-          <p className="text-sm text-text-secondary">{emptyMessage}</p>
-          {emptyActionLabel && onEmptyAction && (
-            <button
-              type="button"
-              onClick={onEmptyAction}
-              className="inline-flex min-h-[36px] items-center rounded-md border border-border bg-base px-3 text-[13px] font-medium text-text transition-colors duration-150 hover:bg-surface-elevated"
-            >
-              {emptyActionLabel}
-            </button>
-          )}
+        <div className="flex flex-col items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-border-strong bg-surface-elevated/40 px-6 py-12 text-center">
+          <Upload className="h-8 w-8 text-text-muted" aria-hidden="true" />
+          <p className="mt-3 text-[13px] font-medium text-text">{emptyMessage}</p>
+          <div className="mt-4 flex items-center gap-2">
+            {emptyActionLabel && onEmptyAction ? (
+              <Button variant="secondary" size="md" onClick={onEmptyAction}>
+                {emptyActionLabel}
+              </Button>
+            ) : (
+              onOpenPdf && (
+                <Button variant="primary" size="md" onClick={onOpenPdf}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Open PDF</span>
+                </Button>
+              )
+            )}
+          </div>
         </div>
       )}
 
-      {/* Populated table */}
+      {/* Dense Populated Table (42px rows, no 3-dot column, plain numeric Pages, real path Location) */}
       {!isLoading && !loadError && entries.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full min-w-[540px] border-collapse text-left">
+          <table className="w-full min-w-[600px] border-collapse text-left">
             <thead>
-              <tr className="border-b border-border text-xs font-medium text-text-secondary">
+              <tr className="border-b border-border text-[12px] font-medium text-text-muted">
                 <th scope="col" className="px-4 py-2.5 font-medium">
-                  Nama file
+                  File name
                 </th>
-                <th scope="col" className="w-44 px-4 py-2.5 font-medium">
-                  Terakhir diedit
+                <th scope="col" className="w-56 px-4 py-2.5 font-medium">
+                  Location
                 </th>
-                <th scope="col" className="w-28 px-4 py-2.5 text-right font-medium">
-                  Ukuran
+                <th scope="col" className="w-20 px-4 py-2.5 text-right font-medium">
+                  Pages
                 </th>
-                <th scope="col" className="w-14 px-3 py-2.5 text-right font-medium">
-                  <span className="sr-only">Aksi</span>
+                <th scope="col" className="w-40 px-4 py-2.5 font-medium">
+                  <span className="inline-flex items-center gap-1">
+                    <span>Last modified</span>
+                    <ArrowDown className="h-3 w-3 text-text-muted" aria-hidden="true" />
+                  </span>
+                </th>
+                <th scope="col" className="w-24 px-4 py-2.5 text-right font-medium">
+                  Size
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border text-sm">
+            <tbody className="divide-y divide-border text-[13px]">
               {entries.map((entry) => {
                 const rowError = failedFileErrors[entry.id];
                 const isRowOpening = openingFileId === entry.id;
-                const isMenuOpen = openMenuId === entry.id;
+                const isSelected = selectedRowId === entry.id || isRowOpening;
+                const displayLocation = entry.location || 'Local Device';
+                const fullPathTooltip = entry.path || entry.location || entry.name;
 
                 return (
                   <tr
                     key={entry.id}
-                    className="group transition-colors duration-150 hover:bg-surface-elevated"
+                    onClick={() => setSelectedRowId(entry.id)}
+                    onDoubleClick={() => onOpenEntry(entry)}
+                    className={`group h-[42px] transition-colors duration-150 ${
+                      isSelected ? 'bg-[var(--accent-row-bg)]' : 'hover:bg-hover'
+                    }`}
                   >
-                    <td className="px-4 py-2.5">
-                      <div className="flex min-w-0 items-center gap-3">
+                    <td className="px-4 py-1.5">
+                      <div className="flex min-w-0 items-center gap-2.5">
                         <button
                           type="button"
                           disabled={isRowOpening}
-                          onClick={() => onOpenEntry(entry)}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1 text-left disabled:opacity-60"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedRowId(entry.id);
+                            onOpenEntry(entry);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-0.5 text-left disabled:opacity-60"
                         >
                           {isRowOpening ? (
                             <Loader2
@@ -215,118 +257,115 @@ export function RecentFilesTable({
                             />
                           ) : (
                             <FileText
-                              className="h-4 w-4 shrink-0 text-text-secondary transition-colors duration-150 group-hover:text-accent"
+                              className={`h-4 w-4 shrink-0 transition-colors duration-150 ${
+                                isSelected
+                                  ? 'text-accent'
+                                  : 'text-text-secondary group-hover:text-text'
+                              }`}
                               aria-hidden="true"
                             />
                           )}
                           <span className="min-w-0 flex-1">
                             <span
                               title={entry.name}
-                              className={`block truncate text-sm font-medium ${
+                              className={`block truncate text-[13px] font-medium ${
                                 rowError ? 'text-text-secondary line-through' : 'text-text'
                               }`}
                             >
                               {entry.name}
                             </span>
-                            {rowError ? (
-                              <span className="mt-0.5 block text-xs text-error">{rowError}</span>
-                            ) : !entry.hasLocalCopy ? (
-                              <span className="mt-0.5 block text-xs text-text-secondary">
-                                Salinan lokal tidak tersimpan (buka ulang dari perangkat)
-                              </span>
-                            ) : null}
+                            {rowError && (
+                              <span className="block text-[11px] text-error">{rowError}</span>
+                            )}
                           </span>
                         </button>
 
                         {rowError && (
-                          <button
-                            type="button"
-                            onClick={() => onRemoveEntry(entry.id)}
-                            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md border border-error/40 bg-error/10 px-2.5 text-xs font-medium text-error transition-colors duration-150 hover:bg-error/20"
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveEntry(entry.id);
+                            }}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Hapus dari riwayat</span>
-                          </button>
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Remove</span>
+                          </Button>
                         )}
                       </div>
                     </td>
 
-                    <td className="whitespace-nowrap px-4 py-2.5 text-xs text-text-secondary">
-                      {formatLastEdited(entry.lastOpenedAt)}
-                    </td>
-
-                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono-tabular text-xs text-text-secondary">
-                      {formatFileSize(entry.size)}
-                    </td>
-
-                    <td className="relative px-3 py-2.5 text-right">
-                      <div
-                        ref={isMenuOpen ? menuContainerRef : undefined}
-                        className="relative inline-block text-left"
+                    <td className="max-w-[220px] px-4 py-1.5">
+                      <span
+                        title={fullPathTooltip}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-surface-elevated px-2 py-0.5 text-[11px] font-medium text-text-secondary"
                       >
-                        <button
-                          ref={(el) => {
-                            if (el) triggerRefs.current.set(entry.id, el);
-                            else triggerRefs.current.delete(entry.id);
-                          }}
-                          type="button"
-                          aria-label={`Menu aksi untuk ${entry.name}`}
-                          aria-haspopup="menu"
-                          aria-expanded={isMenuOpen}
-                          onClick={() =>
-                            setOpenMenuId((curr) => (curr === entry.id ? null : entry.id))
-                          }
-                          className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors duration-150 ${
-                            isMenuOpen
-                              ? 'bg-base text-accent'
-                              : 'text-text-secondary hover:bg-base hover:text-text'
-                          }`}
-                        >
-                          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                        </button>
+                        <Folder className="h-3 w-3 shrink-0 text-text-muted" aria-hidden="true" />
+                        <span className="truncate font-mono-tabular">{displayLocation}</span>
+                      </span>
+                    </td>
 
-                        {isMenuOpen && (
-                          <div
-                            role="menu"
-                            aria-label={`Aksi untuk ${entry.name}`}
-                            className="absolute right-0 z-20 mt-1 w-48 rounded-lg border border-border bg-surface-elevated p-1 shadow-floating"
-                          >
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onOpenEntry(entry);
-                              }}
-                              className="flex min-h-[36px] w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-text transition-colors duration-150 hover:bg-surface"
-                            >
-                              <FolderOpen
-                                className="h-3.5 w-3.5 shrink-0 text-text-secondary"
-                                aria-hidden="true"
-                              />
-                              <span>Buka PDF</span>
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                onRemoveEntry(entry.id);
-                              }}
-                              className="flex min-h-[36px] w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] text-error transition-colors duration-150 hover:bg-error/15"
-                            >
-                              <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                              <span>Hapus dari riwayat</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                    <td className="whitespace-nowrap px-4 py-1.5 text-right font-mono-tabular text-[12px] text-text-secondary">
+                      {entry.numPages > 0 ? entry.numPages : '-'}
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-1.5 text-[12px] text-text-secondary">
+                      {formatRelativeDate(entry.lastOpenedAt)}
+                    </td>
+
+                    <td className="whitespace-nowrap px-4 py-1.5 text-right font-mono-tabular text-[12px] text-text-secondary">
+                      {formatFileSize(entry.size)}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Confirmation dialog for destructive Clear History action (UX_RULES.md Section 3A) */}
+      {isConfirmClearOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsConfirmClearOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="clear-history-dialog-title"
+            className="w-full max-w-sm rounded-lg border border-border bg-surface-elevated p-5 shadow-floating"
+          >
+            <h3 id="clear-history-dialog-title" className="text-sm font-semibold text-text">
+              Hapus semua riwayat file?
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
+              Daftar file terbaru dan salinan lokal di browser akan dihapus. File asli di perangkat
+              Anda tidak akan terpengaruh.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => setIsConfirmClearOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="md"
+                onClick={() => {
+                  setIsConfirmClearOpen(false);
+                  onClearAll();
+                }}
+              >
+                Clear history
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </section>

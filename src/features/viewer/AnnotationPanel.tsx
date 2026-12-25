@@ -18,6 +18,7 @@ import type {
   TextFontFamily,
 } from '../../services/pdf';
 import type { SavedSignature } from '../../services/signature';
+import { formatFileSize } from '../home';
 import type {
   AnnotationTool,
   AnnotationToolSettings,
@@ -28,9 +29,20 @@ import { SignatureSettingsSection } from './SignatureSettingsSection.tsx';
 import { WatermarkSettingsSection } from './WatermarkSettingsSection.tsx';
 import type { WorkspaceFeatureMode } from './WorkspaceFeatureBar.tsx';
 
+export interface InspectorDocumentInfo {
+  name: string;
+  size: number;
+  location?: string;
+  path?: string;
+  pageWidthPt?: number;
+  pageHeightPt?: number;
+  readingMode?: boolean;
+}
+
 interface AnnotationPanelProps {
   isOpen: boolean;
   activeFeature: WorkspaceFeatureMode;
+  documentInfo?: InspectorDocumentInfo;
   currentPage: number;
   totalPages: number;
   activeTool: AnnotationTool;
@@ -109,7 +121,7 @@ function getPanelTitle(contextType: AnnotationTool): string {
     case 'watermark':
       return 'Pengaturan Watermark';
     default:
-      return 'Pengaturan';
+      return 'Document Info';
   }
 }
 
@@ -131,6 +143,7 @@ function getAnnotationLabel(ann: PdfAnnotation): string {
 export function AnnotationPanel({
   isOpen,
   activeFeature,
+  documentInfo,
   currentPage,
   totalPages,
   activeTool,
@@ -223,17 +236,85 @@ export function AnnotationPanel({
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-4">
-          {/* Empty / no active tool message */}
+          {/* Document Info when no tool or object is selected (UX_RULES.md Section 3B) */}
           {contextType === 'select' && (
-            <div className="rounded-lg border border-border bg-base p-4">
-              <p className="text-sm leading-relaxed text-text-secondary">
-                Pilih alat untuk melihat pengaturannya
-              </p>
-              <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
-                {activeFeature === 'edit'
-                  ? 'Gunakan pil alat di atas kanvas untuk menambah teks, gambar, sorot, atau gambar bebas, lalu klik elemen untuk mengeditnya.'
-                  : 'Beralih ke fitur Edit di baris atas untuk menambah atau mengubah anotasi dokumen.'}
-              </p>
+            <div className="space-y-4">
+              {documentInfo && (
+                <section aria-label="Informasi dokumen" className="space-y-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                    Properties
+                  </p>
+                  <dl className="divide-y divide-border rounded-lg border border-border bg-base text-xs">
+                    <div className="px-3 py-2.5">
+                      <dt className="text-[11px] text-text-muted">File name</dt>
+                      <dd
+                        title={documentInfo.name}
+                        className="mt-0.5 truncate font-medium text-text"
+                      >
+                        {documentInfo.name}
+                      </dd>
+                    </div>
+                    <div className="px-3 py-2.5">
+                      <dt className="text-[11px] text-text-muted">Location</dt>
+                      <dd
+                        title={documentInfo.path || documentInfo.location || 'Local Device'}
+                        className="mt-0.5 truncate font-mono-tabular text-text-secondary"
+                      >
+                        {documentInfo.location || 'Local Device'}
+                      </dd>
+                    </div>
+                    <div className="grid grid-cols-2 divide-x divide-border">
+                      <div className="px-3 py-2.5">
+                        <dt className="text-[11px] text-text-muted">Pages</dt>
+                        <dd className="mt-0.5 font-mono-tabular font-medium text-text">
+                          {totalPages}
+                        </dd>
+                      </div>
+                      <div className="px-3 py-2.5">
+                        <dt className="text-[11px] text-text-muted">File size</dt>
+                        <dd className="mt-0.5 font-mono-tabular font-medium text-text">
+                          {formatFileSize(documentInfo.size)}
+                        </dd>
+                      </div>
+                    </div>
+                    {documentInfo.pageWidthPt && documentInfo.pageHeightPt && (
+                      <div className="px-3 py-2.5">
+                        <dt className="text-[11px] text-text-muted">Page dimensions</dt>
+                        <dd className="mt-0.5 font-mono-tabular text-text-secondary">
+                          {Math.round(documentInfo.pageWidthPt)} ×{' '}
+                          {Math.round(documentInfo.pageHeightPt)} pt
+                        </dd>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 divide-x divide-border">
+                      <div className="px-3 py-2.5">
+                        <dt className="text-[11px] text-text-muted">Annotations</dt>
+                        <dd className="mt-0.5 font-mono-tabular font-medium text-text">
+                          {annotations.length}
+                        </dd>
+                      </div>
+                      <div className="px-3 py-2.5">
+                        <dt className="text-[11px] text-text-muted">Reading Mode</dt>
+                        <dd
+                          className={`mt-0.5 font-medium ${
+                            documentInfo.readingMode ? 'text-accent' : 'text-text-secondary'
+                          }`}
+                        >
+                          {documentInfo.readingMode ? 'Active' : 'Off'}
+                        </dd>
+                      </div>
+                    </div>
+                  </dl>
+                </section>
+              )}
+
+              <div className="rounded-lg border border-border bg-surface-elevated/60 p-3.5">
+                <p className="text-xs leading-relaxed text-text-secondary">
+                  {activeFeature === 'edit'
+                    ? 'Pilih alat di bilah atas kanvas untuk menambah teks, gambar, tanda tangan, atau sorotan, lalu klik elemen untuk mengubah propertinya.'
+                    : 'Beralih ke mode Edit untuk menambah atau mengubah anotasi dokumen.'}
+                </p>
+              </div>
             </div>
           )}
 

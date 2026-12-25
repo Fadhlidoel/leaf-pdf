@@ -12,7 +12,7 @@ import {
   Scissors,
   X,
 } from 'lucide-react';
-import { Button, UnsavedChangesModal } from '../../components';
+import { Button, UnsavedChangesModal, type TabProgress } from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
 import {
   buildSuggestedExtractFileName,
@@ -37,6 +37,7 @@ interface SplitViewProps {
   onBack: () => void;
   onSwitchToMerge?: () => void;
   onOpenExtractedDocument: (doc: OpenedPdfDocument) => void;
+  onProgressChange?: (progress: TabProgress) => void;
 }
 
 type SplitMode = 'extract' | 'single';
@@ -70,6 +71,7 @@ export function SplitView({
   onBack,
   onSwitchToMerge,
   onOpenExtractedDocument,
+  onProgressChange,
 }: SplitViewProps) {
   const sessionRef = useRef<PdfDocumentSession | null>(null);
   const thumbElementsRef = useRef<Map<number, HTMLButtonElement>>(new Map());
@@ -99,6 +101,18 @@ export function SplitView({
 
   const isBusy = isLoadingFile || isProcessing;
   const isDirty = Boolean(source && !isSavedCurrentState);
+
+  useEffect(() => {
+    if (!isProcessing) {
+      onProgressChange?.({ isProcessing: false });
+      return;
+    }
+    const label =
+      exportProgress && typeof exportProgress.percent === 'number'
+        ? `${Math.round(exportProgress.percent)}%`
+        : undefined;
+    onProgressChange?.({ isProcessing: true, label });
+  }, [exportProgress, isProcessing, onProgressChange]);
 
   useEffect(() => {
     if (!isDirty) return;
@@ -542,7 +556,7 @@ export function SplitView({
 
   return (
     <div
-      className="flex min-h-screen flex-col bg-base text-text"
+      className="flex min-h-full flex-col bg-base text-text"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

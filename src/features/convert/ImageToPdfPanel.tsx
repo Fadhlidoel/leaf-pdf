@@ -1,19 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
-  AlertCircle,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+} from 'react';
+import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
-  Download,
   Eye,
+  FolderOpen,
   GripVertical,
-  ImagePlus,
   Loader2,
   Plus,
+  SlidersHorizontal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import { Button } from '../../components';
+import { Button, RadioOptionCard, useToast } from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
 import {
   buildSuggestedImagePdfFileName,
@@ -28,10 +36,12 @@ import {
   type ImageToPdfOrientation,
   type ImageToPdfPageSize,
 } from '../../services/pdf';
+import { getSaveTerminology } from '../../utils/platform.ts';
 import { formatFileSize, type OpenedPdfDocument } from '../home';
 import type { ImageQueueItem } from './types.ts';
 
 interface ImageToPdfPanelProps {
+  topSlot?: ReactNode;
   onOpenConvertedDocument: (doc: OpenedPdfDocument) => void;
   onDirtyChange: (dirty: boolean) => void;
   onBusyChange: (busy: boolean) => void;
@@ -44,23 +54,23 @@ interface ImageConvertSuccess {
   data: Uint8Array;
 }
 
-const PAGE_SIZE_OPTIONS: { value: ImageToPdfPageSize; label: string; hint: string }[] = [
-  { value: 'a4', label: 'A4', hint: '210 × 297 mm' },
-  { value: 'letter', label: 'Letter', hint: '216 × 279 mm' },
-  { value: 'fit', label: 'Sesuai Gambar', hint: 'Ukuran asli' },
+const PAGE_SIZE_OPTIONS: { value: ImageToPdfPageSize; title: string; description: string }[] = [
+  { value: 'a4', title: 'A4', description: 'Standard 210 × 297 mm document page' },
+  { value: 'letter', title: 'Letter', description: 'US Letter 216 × 279 mm page' },
+  { value: 'fit', title: 'Fit to Image', description: 'Match each page to original image size' },
 ];
 
 const ORIENTATION_OPTIONS: { value: ImageToPdfOrientation; label: string }[] = [
-  { value: 'auto', label: 'Otomatis' },
-  { value: 'portrait', label: 'Potret' },
-  { value: 'landscape', label: 'Lanskap' },
+  { value: 'auto', label: 'Auto' },
+  { value: 'portrait', label: 'Portrait' },
+  { value: 'landscape', label: 'Landscape' },
 ];
 
-const MARGIN_OPTIONS: { value: ImageToPdfMargin; label: string; hint: string }[] = [
-  { value: 'none', label: 'Tanpa Margin', hint: '0 pt' },
-  { value: 'small', label: 'Kecil', hint: '6 mm' },
-  { value: 'normal', label: 'Normal', hint: '13 mm' },
-  { value: 'large', label: 'Besar', hint: '19 mm' },
+const MARGIN_OPTIONS: { value: ImageToPdfMargin; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'small', label: 'Small' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'large', label: 'Large' },
 ];
 
 function createItemId(): string {
@@ -93,10 +103,14 @@ function createPreviewUrl(data: Uint8Array, mimeType: string): string {
 }
 
 export function ImageToPdfPanel({
+  topSlot,
   onOpenConvertedDocument,
   onDirtyChange,
   onBusyChange,
 }: ImageToPdfPanelProps) {
+  const { showToast } = useToast();
+  const { saveAsPdf } = getSaveTerminology();
+
   const [items, setItems] = useState<ImageQueueItem[]>([]);
   const [pageSize, setPageSize] = useState<ImageToPdfPageSize>('a4');
   const [orientation, setOrientation] = useState<ImageToPdfOrientation>('auto');
@@ -108,7 +122,6 @@ export function ImageToPdfPanel({
   const [isConverting, setIsConverting] = useState(false);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [isSavedCurrentQueue, setIsSavedCurrentQueue] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<ImageConvertSuccess | null>(null);
 
   const [isExternalDragActive, setIsExternalDragActive] = useState(false);
@@ -128,7 +141,6 @@ export function ImageToPdfPanel({
     onBusyChange(isBusy);
   }, [isBusy, onBusyChange]);
 
-  // Revoke all remaining ObjectURLs on unmount
   useEffect(() => {
     const urls = previewUrlsRef.current;
     return () => {
@@ -147,84 +159,76 @@ export function ImageToPdfPanel({
   const suggestedName = useMemo(() => buildSuggestedImagePdfFileName(items), [items]);
   const displayedOutputName = isOutputNameDirty ? outputName : suggestedName;
 
-  const ingestFiles = useCallback(async (files: OpenedFile[]) => {
-    if (files.length === 0) return;
+  const ingestFiles = useCallback(
+    async (files: OpenedFile[]) => {
+      if (files.length === 0) return;
 
-    setIsImporting(true);
-    setErrorMessage(null);
-    setSuccessInfo(null);
+      setIsImporting(true);
+      setSuccessInfo(null);
 
-    const added: ImageQueueItem[] = [];
-    const errors: string[] = [];
+      const added: ImageQueueItem[] = [];
 
-    for (const file of files) {
-      const validation = validateImageFile(file);
-      if (!validation.ok) {
-        errors.push(validation.message);
-        continue;
+      for (const file of files) {
+        const validation = validateImageFile(file);
+        if (!validation.ok) {
+          showToast({
+            variant: 'error',
+            title: `File ditolak: ${file.name}`,
+            description: validation.message,
+          });
+          continue;
+        }
+
+        try {
+          const dims = await readImageDimensions(file.data, validation.format);
+          const previewUrl = createPreviewUrl(file.data, getImageMimeType(validation.format));
+          previewUrlsRef.current.add(previewUrl);
+
+          added.push({
+            id: createItemId(),
+            name: file.name,
+            size: file.size,
+            format: validation.format,
+            width: dims.width,
+            height: dims.height,
+            previewUrl,
+            data: file.data,
+          });
+        } catch {
+          showToast({
+            variant: 'error',
+            title: `Gagal membaca ${file.name}`,
+            description: 'File gambar mungkin rusak atau tidak didukung.',
+          });
+        }
       }
 
-      try {
-        const dims = await readImageDimensions(file.data, validation.format);
-        const previewUrl = createPreviewUrl(file.data, getImageMimeType(validation.format));
-        previewUrlsRef.current.add(previewUrl);
-
-        added.push({
-          id: createItemId(),
-          name: file.name,
-          size: file.size,
-          format: validation.format,
-          width: dims.width,
-          height: dims.height,
-          previewUrl,
-          data: file.data,
-        });
-      } catch {
-        errors.push(`Gambar "${file.name}" tidak dapat dibaca atau rusak.`);
+      if (added.length > 0) {
+        setItems((prev) => [...prev, ...added]);
+        setIsSavedCurrentQueue(false);
       }
-    }
 
-    if (added.length > 0) {
-      setItems((prev) => [...prev, ...added]);
-      setIsSavedCurrentQueue(false);
-    }
-
-    if (errors.length > 0) {
-      setErrorMessage(
-        errors.length === 1
-          ? errors[0]
-          : `${errors.length} file tidak dapat ditambahkan: ${errors[0]}`,
-      );
-    }
-
-    setIsImporting(false);
-  }, []);
+      setIsImporting(false);
+    },
+    [showToast],
+  );
 
   const handlePickFiles = useCallback(async () => {
     if (isBusy) return;
     try {
       const files = await fileService.openFiles({
         multiple: true,
-        filters: [{ name: 'Gambar (PNG, JPG, WebP)', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+        filters: [{ name: 'Images (PNG, JPG, WebP)', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
       });
       await ingestFiles(files);
     } catch {
-      setErrorMessage('Gagal membuka pemilih file perangkat. Silakan coba lagi.');
+      showToast({
+        variant: 'error',
+        title: 'Gagal membuka pemilih file',
+        description: 'Silakan coba lagi.',
+      });
     }
-  }, [ingestFiles, isBusy]);
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      const hasModifier = event.ctrlKey || event.metaKey;
-      if (!hasModifier) return;
-      if (event.key.toLowerCase() === 'o') {
-        event.preventDefault();
-        void handlePickFiles();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handlePickFiles]);
+  }, [ingestFiles, isBusy, showToast]);
 
   function handleMoveItem(index: number, direction: -1 | 1) {
     setSuccessInfo(null);
@@ -259,7 +263,6 @@ export function ImageToPdfPanel({
     setOutputName('');
     setIsOutputNameDirty(false);
     setIsSavedCurrentQueue(false);
-    setErrorMessage(null);
     setSuccessInfo(null);
   }
 
@@ -317,11 +320,14 @@ export function ImageToPdfPanel({
       );
       await ingestFiles(openedFiles);
     } catch {
-      setErrorMessage('Gagal membaca file gambar yang dijatuhkan dari perangkat.');
+      showToast({
+        variant: 'error',
+        title: 'Gagal membaca file gambar dari perangkat',
+      });
     }
   }
 
-  function handleRowDragStart(event: DragEvent<HTMLLIElement>, id: string) {
+  function handleRowDragStart(event: DragEvent<HTMLTableRowElement>, id: string) {
     if (isBusy) {
       event.preventDefault();
       return;
@@ -331,7 +337,7 @@ export function ImageToPdfPanel({
     event.dataTransfer.setData('text/plain', id);
   }
 
-  function handleRowDragOver(event: DragEvent<HTMLLIElement>, targetId: string) {
+  function handleRowDragOver(event: DragEvent<HTMLTableRowElement>, targetId: string) {
     if (!draggingId) return;
     event.preventDefault();
     event.stopPropagation();
@@ -341,7 +347,7 @@ export function ImageToPdfPanel({
     }
   }
 
-  function handleRowDrop(event: DragEvent<HTMLLIElement>, targetId: string) {
+  function handleRowDrop(event: DragEvent<HTMLTableRowElement>, targetId: string) {
     if (!draggingId) return;
     event.preventDefault();
     event.stopPropagation();
@@ -369,7 +375,6 @@ export function ImageToPdfPanel({
     if (items.length === 0 || isBusy) return;
 
     setIsConverting(true);
-    setErrorMessage(null);
     setSuccessInfo(null);
     setExportProgress(null);
 
@@ -425,12 +430,16 @@ export function ImageToPdfPanel({
         imageCount: items.length,
         data: exported.data,
       });
+      showToast({
+        variant: 'success',
+        title: `PDF berhasil dibuat: ${exported.fileName}`,
+      });
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : 'Terjadi kesalahan saat mengonversi gambar ke PDF.',
-      );
+      showToast({
+        variant: 'error',
+        title: 'Gagal mengonversi gambar ke PDF',
+        description: error instanceof Error ? error.message : 'Terjadi kesalahan.',
+      });
     } finally {
       setIsConverting(false);
     }
@@ -439,433 +448,453 @@ export function ImageToPdfPanel({
   const canConvert = items.length > 0 && !isBusy;
 
   return (
-    <div
-      className="flex flex-1 flex-col gap-5"
-      onDragEnter={handleExternalDragEnter}
-      onDragOver={handleExternalDragOver}
-      onDragLeave={handleExternalDragLeave}
-      onDrop={handleExternalDrop}
-    >
-      {/* Error Banner */}
-      {errorMessage && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-xs leading-relaxed text-error"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="flex-1">{errorMessage}</span>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            aria-label="Tutup pesan kesalahan"
-            className="-mr-1 -mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-error hover:bg-error/15"
+    <div className="flex min-h-full flex-1 flex-col bg-base text-text lg:flex-row">
+      {/* Left/Main Stage (~70%) */}
+      <div
+        className="relative flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 sm:px-7"
+        onDragEnter={handleExternalDragEnter}
+        onDragOver={handleExternalDragOver}
+        onDragLeave={handleExternalDragLeave}
+        onDrop={(e) => void handleExternalDrop(e)}
+      >
+        {/* Drag overlay when queue has items */}
+        {isExternalDragActive && items.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-accent bg-base/88"
           >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
-      {/* Success Banner */}
-      {successInfo && (
-        <div
-          role="status"
-          className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-        >
-          <div className="flex items-start gap-2.5 text-xs leading-relaxed text-text">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <div>
-              <p className="font-medium text-text">
-                PDF berhasil dibuat:{' '}
-                <span className="font-mono-tabular">{successInfo.fileName}</span>
-              </p>
-              <p className="mt-0.5 text-text-secondary">
-                {successInfo.imageCount} gambar dikonversi menjadi {successInfo.pageCount} halaman (
-                {formatFileSize(successInfo.data.byteLength)}).
+            <div className="text-center">
+              <p className="text-sm font-semibold text-text">Drop images to add to queue</p>
+              <p className="mt-1 text-xs text-text-secondary">
+                PNG, JPG, dan WebP akan ditambahkan ke urutan halaman PDF.
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="secondary"
-              onClick={() =>
-                onOpenConvertedDocument({
-                  name: successInfo.fileName,
-                  size: successInfo.data.byteLength,
-                  numPages: successInfo.pageCount,
-                  data: successInfo.data,
-                })
-              }
-              className="min-h-[40px] px-3 text-xs"
-            >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Buka di Viewer</span>
-            </Button>
-            <button
-              type="button"
-              onClick={() => setSuccessInfo(null)}
-              aria-label="Tutup notifikasi berhasil"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-elevated hover:text-text"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
+        )}
+
+        {/* Header Row */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
+              Convert PDF
+            </h1>
+            <p className="mt-0.5 text-[12px] text-text-secondary">
+              Combine PNG, JPG, or WebP images into a single offline PDF document
+            </p>
           </div>
-        </div>
-      )}
 
-      {/* Empty State */}
-      {items.length === 0 ? (
-        <section
-          aria-label="Area unggah gambar untuk dikonversi ke PDF"
-          className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-6 py-14 text-center transition-colors duration-150 sm:px-10 sm:py-20 ${
-            isExternalDragActive
-              ? 'border-accent bg-accent/[0.06]'
-              : 'border-dashed border-border bg-surface'
-          }`}
-        >
-          <div className="mx-auto flex max-w-md flex-col items-center space-y-5">
-            <div
-              className={`flex h-11 w-11 items-center justify-center rounded-lg transition-colors duration-150 ${
-                isExternalDragActive
-                  ? 'bg-accent/15 text-accent'
-                  : 'bg-surface-elevated text-text-secondary'
-              }`}
-              aria-hidden="true"
-            >
-              {isImporting ? (
-                <Loader2 className="h-5 w-5 animate-spin text-accent" />
-              ) : (
-                <ImagePlus className="h-5 w-5" />
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <h2 className="text-xl font-semibold tracking-tight text-text sm:text-2xl">
-                {isExternalDragActive
-                  ? 'Lepaskan gambar di sini'
-                  : 'Pilih gambar PNG, JPG, atau WebP'}
-              </h2>
-              <p className="text-sm leading-relaxed text-text-secondary">
-                Tarik dan lepaskan satu atau beberapa gambar ke area ini. Atur urutan, orientasi,
-                ukuran kertas, dan margin sebelum menyimpannya sebagai PDF lokal.
-              </p>
-            </div>
-
-            <div className="pt-1">
-              <Button onClick={handlePickFiles} disabled={isBusy}>
-                {isImporting ? 'Memeriksa gambar...' : 'Pilih file gambar'}
-              </Button>
-            </div>
-          </div>
-        </section>
-      ) : (
-        <>
-          {/* Action bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border bg-surface/60 px-4 py-3 text-xs">
-            <span className="flex items-center gap-2 text-text-secondary">
-              {isImporting ? (
-                <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
-              ) : (
-                <ImagePlus className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
-              )}
-              <span>
-                {isExternalDragActive
-                  ? 'Lepaskan gambar untuk menambahkannya ke akhir daftar.'
-                  : `${items.length} gambar (${formatFileSize(totalSize)}) · Seret baris untuk mengubah urutan halaman.`}
-              </span>
-            </span>
-
-            <div className="flex items-center gap-2">
+          {items.length > 0 && (
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 variant="secondary"
-                onClick={handlePickFiles}
+                size="md"
                 disabled={isBusy}
-                className="min-h-[36px] px-3 text-xs"
+                onClick={() => void handlePickFiles()}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Tambah Gambar</span>
+                <span>Add Images</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={isBusy}
+                onClick={handleClearAll}
+                className="text-text-secondary hover:text-error"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Clear All</span>
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* Mode Switcher */}
+        {topSlot}
+
+        {/* In-Place Conversion Success Strip */}
+        {successInfo && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success/40 bg-[var(--status-success-bg)] px-4 py-3 text-xs"
+          >
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+              <div>
+                <p className="font-medium text-text">
+                  PDF ready: <span className="font-mono-tabular">{successInfo.fileName}</span>
+                </p>
+                <p className="font-mono-tabular text-[11px] text-text-secondary">
+                  {successInfo.imageCount} images → {successInfo.pageCount} pages ·{' '}
+                  {formatFileSize(successInfo.data.byteLength)}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  onOpenConvertedDocument({
+                    name: successInfo.fileName,
+                    size: successInfo.data.byteLength,
+                    numPages: successInfo.pageCount,
+                    data: successInfo.data,
+                  })
+                }
+              >
+                <Eye className="h-3 w-3" aria-hidden="true" />
+                <span>Open</span>
               </Button>
               <button
                 type="button"
-                onClick={handleClearAll}
-                disabled={isBusy}
-                className="inline-flex min-h-[36px] items-center rounded-lg border border-border bg-base px-3 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-elevated hover:text-error disabled:opacity-50"
+                onClick={() => setSuccessInfo(null)}
+                aria-label="Tutup banner"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-hover hover:text-text"
               >
-                Bersihkan
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
+        )}
 
-          {/* Layout & Orientation Settings */}
-          <section
-            aria-label="Pengaturan halaman PDF"
-            className="grid grid-cols-1 gap-4 rounded-lg border border-border bg-surface p-5 md:grid-cols-3"
+        {/* Converting Progress Strip */}
+        {isConverting && exportProgress && (
+          <div className="rounded-lg border border-border bg-surface px-4 py-3">
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="text-text-secondary">{exportProgress.label}</span>
+              <span className="font-mono-tabular font-medium text-accent">
+                {Math.round(exportProgress.percent)}%
+              </span>
+            </div>
+            <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-border">
+              <div
+                className="h-full rounded-full bg-accent transition-all duration-150"
+                style={{ width: `${Math.max(5, Math.min(100, exportProgress.percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Empty Dropzone or Image Queue Table */}
+        {items.length === 0 ? (
+          <div
+            className={`flex min-h-[260px] flex-1 flex-col items-center justify-center rounded-[10px] border-[1.5px] border-dashed px-6 py-12 text-center transition-colors duration-150 ${
+              isExternalDragActive
+                ? 'border-accent bg-[rgba(203,242,61,0.06)]'
+                : 'border-border-strong bg-surface-elevated/40'
+            }`}
           >
-            {/* Page size */}
+            <Upload
+              className={`h-9 w-9 transition-colors duration-150 ${
+                isExternalDragActive ? 'text-accent' : 'text-text-muted'
+              }`}
+              aria-hidden="true"
+            />
+            <p className="mt-3 text-sm font-semibold text-text">
+              Drop images here to convert to PDF
+            </p>
+            <p className="mt-1 max-w-md text-xs text-text-secondary">
+              Mendukung PNG, JPG, dan WebP secara lokal. Urutan gambar dapat diatur ulang dengan
+              drag &amp; drop.
+            </p>
+            <div className="mt-5">
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={isBusy}
+                onClick={() => void handlePickFiles()}
+              >
+                <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                <span>Browse Images</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+            <table className="w-full min-w-[580px] border-collapse text-left">
+              <thead>
+                <tr className="border-b border-border text-[12px] font-medium text-text-muted">
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    Image
+                  </th>
+                  <th scope="col" className="w-24 px-4 py-2.5 font-medium">
+                    Format
+                  </th>
+                  <th scope="col" className="w-32 px-4 py-2.5 font-medium">
+                    Dimensions
+                  </th>
+                  <th scope="col" className="w-24 px-4 py-2.5 text-right font-medium">
+                    Size
+                  </th>
+                  <th scope="col" className="w-28 px-4 py-2.5 text-right font-medium">
+                    Order
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border text-[13px]">
+                {items.map((item, index) => {
+                  const isDragged = draggingId === item.id;
+                  const isDragTarget = dragOverId === item.id && draggingId !== item.id;
+
+                  return (
+                    <tr
+                      key={item.id}
+                      draggable={!isBusy}
+                      onDragStart={(e) => handleRowDragStart(e, item.id)}
+                      onDragOver={(e) => handleRowDragOver(e, item.id)}
+                      onDrop={(e) => handleRowDrop(e, item.id)}
+                      onDragEnd={handleRowDragEnd}
+                      className={`h-[50px] transition-colors duration-150 ${
+                        isDragTarget
+                          ? 'bg-[var(--accent-row-bg)]'
+                          : isDragged
+                            ? 'opacity-45'
+                            : 'hover:bg-hover'
+                      }`}
+                    >
+                      <td className="px-4 py-1.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <GripVertical
+                            className="h-4 w-4 shrink-0 cursor-grab text-text-muted active:cursor-grabbing"
+                            aria-hidden="true"
+                          />
+                          <span className="w-5 shrink-0 font-mono-tabular text-[11px] text-text-muted">
+                            {index + 1}
+                          </span>
+                          <img
+                            src={item.previewUrl}
+                            alt=""
+                            className="h-8 w-8 shrink-0 rounded-[4px] border border-border bg-base object-cover"
+                          />
+                          <span title={item.name} className="truncate font-medium text-text">
+                            {item.name}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="whitespace-nowrap px-4 py-1.5">
+                        <span className="rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono-tabular text-[11px] uppercase text-text-secondary">
+                          {item.format === 'jpeg' ? 'JPG' : item.format}
+                        </span>
+                      </td>
+
+                      <td className="whitespace-nowrap px-4 py-1.5 font-mono-tabular text-[12px] text-text-secondary">
+                        {item.width} × {item.height}
+                      </td>
+
+                      <td className="whitespace-nowrap px-4 py-1.5 text-right font-mono-tabular text-[12px] text-text-secondary">
+                        {formatFileSize(item.size)}
+                      </td>
+
+                      <td className="whitespace-nowrap px-4 py-1.5 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isBusy || index === 0}
+                            onClick={() => handleMoveItem(index, -1)}
+                            aria-label={`Naikkan ${item.name}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-elevated hover:text-text disabled:opacity-30"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy || index === items.length - 1}
+                            onClick={() => handleMoveItem(index, 1)}
+                            aria-label={`Turunkan ${item.name}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-elevated hover:text-text disabled:opacity-30"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleRemoveItem(item.id)}
+                            aria-label={`Hapus ${item.name}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-elevated hover:text-error disabled:opacity-30"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Right Settings Inspector (320px matching BatchQueueWorkspace) */}
+      <aside className="flex w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
+        <div className="flex items-center gap-2 border-b border-border px-5 py-4">
+          <SlidersHorizontal className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+          <h2 className="text-[14px] font-semibold text-text">Image to PDF Settings</h2>
+        </div>
+
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          {/* Page Size Radio Cards */}
+          <div className="space-y-2.5" role="radiogroup" aria-label="Page size">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+              Page Size
+            </p>
             <div className="space-y-2">
-              <span className="block text-xs font-medium text-text-secondary">Ukuran Halaman</span>
-              <div role="group" aria-label="Ukuran halaman PDF" className="grid grid-cols-3 gap-1.5">
-                {PAGE_SIZE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={isBusy}
-                    aria-pressed={pageSize === opt.value}
-                    onClick={() => {
-                      setPageSize(opt.value);
-                      setIsSavedCurrentQueue(false);
-                      setSuccessInfo(null);
-                    }}
-                    className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg border px-2 py-1.5 text-center transition-colors ${
-                      pageSize === opt.value
-                        ? 'border-accent bg-accent/10 text-text'
-                        : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
-                    }`}
-                  >
-                    <span className="text-xs font-medium">{opt.label}</span>
-                    <span className="text-xs text-text-secondary">{opt.hint}</span>
-                  </button>
-                ))}
+              {PAGE_SIZE_OPTIONS.map((opt) => (
+                <RadioOptionCard
+                  key={opt.value}
+                  title={opt.title}
+                  description={opt.description}
+                  selected={pageSize === opt.value}
+                  disabled={isBusy}
+                  onSelect={() => {
+                    setPageSize(opt.value);
+                    setIsSavedCurrentQueue(false);
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Orientation */}
+          {pageSize !== 'fit' && (
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                Orientation
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {ORIENTATION_OPTIONS.map((opt) => {
+                  const selected = orientation === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={isBusy}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setOrientation(opt.value);
+                        setIsSavedCurrentQueue(false);
+                      }}
+                      className={`h-8 rounded-md border text-xs font-medium transition-colors duration-150 disabled:opacity-45 ${
+                        selected
+                          ? 'border-accent bg-[var(--accent-soft)] text-accent'
+                          : 'border-border bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+          )}
 
-            {/* Orientation */}
-            <div className="space-y-2">
-              <span className="block text-xs font-medium text-text-secondary">Orientasi</span>
-              <div role="group" aria-label="Orientasi halaman PDF" className="grid grid-cols-3 gap-1.5">
-                {ORIENTATION_OPTIONS.map((opt) => (
+          {/* Margin */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+              Page Margin
+            </p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {MARGIN_OPTIONS.map((opt) => {
+                const selected = margin === opt.value;
+                return (
                   <button
                     key={opt.value}
                     type="button"
                     disabled={isBusy}
-                    aria-pressed={orientation === opt.value}
+                    aria-pressed={selected}
                     onClick={() => {
-                      setOrientation(opt.value);
+                      setMargin(opt.value);
                       setIsSavedCurrentQueue(false);
-                      setSuccessInfo(null);
                     }}
-                    className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border px-2 text-xs font-medium transition-colors ${
-                      orientation === opt.value
-                        ? 'border-accent bg-accent/10 text-text'
-                        : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
+                    className={`h-8 rounded-md border text-xs font-medium transition-colors duration-150 disabled:opacity-45 ${
+                      selected
+                        ? 'border-accent bg-[var(--accent-soft)] text-accent'
+                        : 'border-border bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
                     }`}
                   >
                     {opt.label}
                   </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Margin */}
-            <div className="space-y-2">
-              <span className="block text-xs font-medium text-text-secondary">Margin</span>
-              <div role="group" aria-label="Margin halaman PDF" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 md:grid-cols-2">
-                {MARGIN_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={isBusy}
-                    aria-pressed={margin === opt.value}
-                    onClick={() => {
-                      setMargin(opt.value);
-                      setIsSavedCurrentQueue(false);
-                      setSuccessInfo(null);
-                    }}
-                    className={`inline-flex min-h-[40px] items-center justify-between gap-1 rounded-lg border px-2.5 text-xs transition-colors ${
-                      margin === opt.value
-                        ? 'border-accent bg-accent/10 font-medium text-text'
-                        : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
-                    }`}
-                  >
-                    <span className="truncate">{opt.label}</span>
-                    <span className="shrink-0 font-mono-tabular text-xs text-text-secondary">
-                      {opt.hint}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* Ordered Image Queue */}
-          <section aria-labelledby="image-queue-heading" className="space-y-2.5">
-            <div className="flex items-center justify-between px-1">
-              <h2 id="image-queue-heading" className="text-xs font-medium text-text-secondary">
-                Urutan Gambar ({items.length} halaman)
-              </h2>
-              <span className="font-mono-tabular text-xs text-text-secondary">
-                {formatFileSize(totalSize)}
-              </span>
-            </div>
-
-            <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
-              {items.map((item, index) => {
-                const isDragging = draggingId === item.id;
-                const isDragOver = dragOverId === item.id && draggingId !== item.id;
-
-                return (
-                  <li
-                    key={item.id}
-                    draggable={!isBusy}
-                    onDragStart={(event) => handleRowDragStart(event, item.id)}
-                    onDragOver={(event) => handleRowDragOver(event, item.id)}
-                    onDrop={(event) => handleRowDrop(event, item.id)}
-                    onDragEnd={handleRowDragEnd}
-                    className={`flex flex-col gap-3 px-4 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between ${
-                      isDragging ? 'opacity-50' : ''
-                    } ${isDragOver ? 'bg-accent/[0.08] ring-1 ring-inset ring-accent/50' : ''}`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <span
-                        aria-hidden="true"
-                        title="Seret untuk mengubah urutan"
-                        className="hidden cursor-grab text-text-secondary active:cursor-grabbing sm:inline-flex"
-                      >
-                        <GripVertical className="h-4 w-4" />
-                      </span>
-
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-base font-mono-tabular text-xs font-medium text-text-secondary">
-                        {index + 1}
-                      </span>
-
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-base">
-                        <img
-                          src={item.previewUrl}
-                          alt={item.name}
-                          className="h-full w-full object-contain"
-                        />
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p title={item.name} className="truncate text-sm font-medium text-text">
-                          {item.name}
-                        </p>
-                        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-tabular text-xs text-text-secondary">
-                          <span className="uppercase">{item.format}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {item.width} × {item.height} px
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatFileSize(item.size)}</span>
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleMoveItem(index, -1)}
-                        disabled={index === 0 || isBusy}
-                        aria-label={`Pindahkan ${item.name} ke atas`}
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-base text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40 sm:h-9 sm:w-9"
-                      >
-                        <ArrowUp className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleMoveItem(index, 1)}
-                        disabled={index === items.length - 1 || isBusy}
-                        aria-label={`Pindahkan ${item.name} ke bawah`}
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-base text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40 sm:h-9 sm:w-9"
-                      >
-                        <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem(item.id)}
-                        disabled={isBusy}
-                        aria-label={`Hapus ${item.name} dari daftar`}
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-base text-text-secondary transition-colors hover:border-error/40 hover:bg-error/10 hover:text-error disabled:opacity-40 sm:h-9 sm:w-9"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </li>
                 );
               })}
-            </ol>
-          </section>
-
-          {/* Output Name & Export Actions */}
-          <section
-            aria-label="Ekspor gambar ke PDF"
-            className="mt-auto rounded-lg border border-border bg-surface p-5"
-          >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <label
-                  htmlFor="convert-pdf-output-name"
-                  className="block text-xs font-medium text-text-secondary"
-                >
-                  Nama file PDF hasil
-                </label>
-                <input
-                  id="convert-pdf-output-name"
-                  type="text"
-                  value={displayedOutputName}
-                  disabled={isBusy}
-                  onChange={(event) => {
-                    setIsOutputNameDirty(true);
-                    setIsSavedCurrentQueue(false);
-                    setOutputName(event.target.value);
-                  }}
-                  placeholder="gambar-ke-pdf.pdf"
-                  className="min-h-[44px] w-full rounded-lg border border-border bg-base px-3 text-sm text-text placeholder:text-text-secondary focus:border-accent disabled:opacity-60"
-                />
-              </div>
-
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <Button
-                  variant="secondary"
-                  onClick={() => void runConvert('preview')}
-                  disabled={!canConvert}
-                >
-                  <Eye className="h-4 w-4" aria-hidden="true" />
-                  <span>Pratinjau</span>
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => void runConvert('save')}
-                  disabled={!canConvert}
-                >
-                  {isConverting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      <span>Mengonversi...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download className="h-4 w-4" aria-hidden="true" />
-                      <span>Konversi & Simpan PDF</span>
-                    </>
-                  )}
-                </Button>
-              </div>
             </div>
+          </div>
 
-            {isConverting && exportProgress && (
-              <div className="mt-4 space-y-1.5" role="status" aria-live="polite">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-text-secondary">{exportProgress.label}</span>
-                  <span className="font-mono-tabular text-text">{exportProgress.percent}%</span>
-                </div>
-                <div
-                  role="progressbar"
-                  aria-valuenow={exportProgress.percent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  className="h-2 w-full overflow-hidden rounded-md bg-base"
-                >
-                  <div
-                    style={{ width: `${exportProgress.percent}%` }}
-                    className="h-full rounded-md bg-accent transition-[width] duration-150"
-                  />
-                </div>
-              </div>
+          {/* Output Filename */}
+          <div className="space-y-1.5">
+            <label
+              htmlFor="image-to-pdf-filename"
+              className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
+            >
+              Output File Name
+            </label>
+            <input
+              id="image-to-pdf-filename"
+              type="text"
+              disabled={isBusy || items.length === 0}
+              value={displayedOutputName}
+              onChange={(e) => {
+                setOutputName(e.target.value);
+                setIsOutputNameDirty(true);
+                setIsSavedCurrentQueue(false);
+              }}
+              placeholder="images-to-pdf.pdf"
+              className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
+            />
+          </div>
+
+          {/* Summary Card */}
+          {items.length > 0 && (
+            <div className="rounded-lg border border-border bg-base p-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                Summary
+              </p>
+              <p className="mt-1.5 font-mono-tabular text-[12px] text-text-secondary">
+                <span className="text-text">{items.length}</span>{' '}
+                {items.length === 1 ? 'image' : 'images'} · {formatFileSize(totalSize)}
+              </p>
+              <p className="mt-0.5 text-[11px] text-text-muted">
+                Output: 1 PDF ({items.length} {items.length === 1 ? 'page' : 'pages'})
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Sticky Inspector Footer */}
+        <div className="space-y-2 border-t border-border p-4">
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={!canConvert}
+            onClick={() => void runConvert('save')}
+            className="w-full"
+          >
+            {isConverting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Creating PDF...</span>
+              </>
+            ) : (
+              <span>
+                {saveAsPdf} ({items.length})
+              </span>
             )}
-          </section>
-        </>
-      )}
+          </Button>
+
+          {items.length > 0 && (
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={!canConvert}
+              onClick={() => void runConvert('preview')}
+              className="w-full text-xs"
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Open Directly in Viewer</span>
+            </Button>
+          )}
+        </div>
+      </aside>
     </div>
   );
 }

@@ -26,6 +26,7 @@ export {
   convertImagesToPdf,
   convertPdfPagesToImages,
   detectImageFormat,
+  extractPdfTextDocument,
   getImageMimeType,
   MARGIN_PT_MAP,
   packageImagesAsZip,
@@ -153,6 +154,7 @@ export type {
   PdfImageOutputFormat,
   PdfToImageOptions,
   PdfToImageProgress,
+  PdfToTextResult,
   RenderedPdfPageImage,
   SupportedImageFormat,
 } from './convert.ts';

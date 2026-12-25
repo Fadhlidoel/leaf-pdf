@@ -41,6 +41,7 @@ import {
   SavePdfDialog,
   UnsavedChangesModal,
   type CommandItem,
+  type StatusBarViewerInfo,
 } from '../../components';
 import { formatFileSize, type OpenedPdfDocument } from '../home';
 import { fileService } from '../../services/file';
@@ -110,6 +111,7 @@ interface PdfViewerProps {
   onOpenMergeSplit?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
   onDocumentSaved?: (doc: OpenedPdfDocument) => void;
+  onStatusBarInfoChange?: (info: StatusBarViewerInfo | null) => void;
   externalError?: string | null;
   onDismissExternalError?: () => void;
 }
@@ -307,6 +309,7 @@ export function PdfViewer({
   onOpenMergeSplit,
   onDirtyChange,
   onDocumentSaved,
+  onStatusBarInfoChange,
   externalError = null,
   onDismissExternalError,
 }: PdfViewerProps) {
@@ -344,7 +347,12 @@ export function PdfViewer({
       initialMode === 'edit' ||
       (typeof window !== 'undefined' && window.innerWidth >= 1280),
   );
+  const [readingMode, setReadingMode] = useState(false);
   const [isOrganizeMode, setIsOrganizeMode] = useState(false);
+
+  const toggleReadingMode = useCallback(() => {
+    setReadingMode((prev) => !prev);
+  }, []);
 
   // Annotation & signature tool state
   const [activeTool, setActiveTool] = useState<AnnotationTool>('select');
@@ -1908,6 +1916,34 @@ export function PdfViewer({
     watermark,
   ]);
 
+  const statusBarCallbackRef = useRef(onStatusBarInfoChange);
+  useEffect(() => {
+    statusBarCallbackRef.current = onStatusBarInfoChange;
+  }, [onStatusBarInfoChange]);
+
+  // Report viewer status (Page X / Y, Zoom %, Reading Mode toggle) to BottomStatusBar
+  useEffect(() => {
+    const report = statusBarCallbackRef.current;
+    if (!report) return;
+    if (loadState.status !== 'ready') {
+      report(null);
+      return;
+    }
+    report({
+      pageSummary: `Page ${clampedCurrentPage} / ${totalPages}`,
+      zoomPercent: Math.round(scale * 100),
+      readingMode,
+      onToggleReadingMode: toggleReadingMode,
+    });
+  }, [
+    clampedCurrentPage,
+    loadState.status,
+    readingMode,
+    scale,
+    toggleReadingMode,
+    totalPages,
+  ]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-base text-text">
       <h1 className="sr-only">{openedDoc.name}</h1>
@@ -2181,6 +2217,7 @@ export function PdfViewer({
                     }
                     pageMatches={matchesBySourcePage.get(spec.sourcePageNumber)}
                     activeMatchId={activeMatchId}
+                    readingMode={readingMode}
                     onDimensionsResolved={handleDimensionsResolved}
                     registerElement={registerElement}
                     onRotate={handleRotatePage}
@@ -2226,6 +2263,23 @@ export function PdfViewer({
           <AnnotationPanel
             isOpen={isAnnotationPanelOpen}
             activeFeature={activeFeature}
+            documentInfo={{
+              name: openedDoc.name,
+              size: openedDoc.size,
+              location: openedDoc.location,
+              path: openedDoc.path,
+              pageWidthPt: (
+                pageDimensions[
+                  organizedPages[Math.max(0, clampedCurrentPage - 1)]?.sourcePageNumber ?? 1
+                ] ?? (loadState.status === 'ready' ? loadState.defaultPageSize : undefined)
+              )?.width,
+              pageHeightPt: (
+                pageDimensions[
+                  organizedPages[Math.max(0, clampedCurrentPage - 1)]?.sourcePageNumber ?? 1
+                ] ?? (loadState.status === 'ready' ? loadState.defaultPageSize : undefined)
+              )?.height,
+              readingMode,
+            }}
             currentPage={clampedCurrentPage}
             totalPages={totalPages}
             activeTool={activeTool}

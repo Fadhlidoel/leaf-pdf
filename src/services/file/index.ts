@@ -19,6 +19,12 @@ export const fileService: FileAdapter = {
   saveFile: (data, options) => activeAdapter.saveFile(data, options),
 };
 
+export {
+  extractFolderName,
+  extractLocationFromPath,
+  resolveBrowserFileLocation,
+} from './webFileAdapter.ts';
+
 export type {
   FileAdapter,
   FileFilter,

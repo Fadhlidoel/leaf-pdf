@@ -23,6 +23,7 @@ dist-ssr
 
 # Local test fixtures (personal documents from Drive, do not commit)
 samples/
+reference/
 
 # Editor directories and files
 .vscode/*

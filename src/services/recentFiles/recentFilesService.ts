@@ -45,6 +45,8 @@ function toPublicEntry(record: StoredRecentFileRecord): RecentFileEntry {
     numPages: record.numPages,
     lastOpenedAt: record.lastOpenedAt,
     hasLocalCopy: Boolean(record.hasLocalCopy && record.data && record.data.byteLength > 0),
+    path: record.path,
+    location: record.location,
   };
 }
 
@@ -90,6 +92,8 @@ export async function recordRecentFile(
       numPages: input.numPages,
       lastOpenedAt: Date.now(),
       hasLocalCopy: shouldCacheBytes,
+      path: input.path,
+      location: input.location,
       data: shouldCacheBytes && input.data ? new Uint8Array(input.data) : undefined,
     };
 

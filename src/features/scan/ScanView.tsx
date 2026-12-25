@@ -25,7 +25,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Button, UnsavedChangesModal } from '../../components';
+import { Button, UnsavedChangesModal, type TabProgress } from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
 import { validateImageFile } from '../../services/pdf';
 import {
@@ -58,6 +58,7 @@ interface ScanViewProps {
   onBack: () => void;
   onOpenScannedDocument?: (doc: OpenedPdfDocument) => void;
   onDocumentSaved?: (doc: OpenedPdfDocument) => void;
+  onProgressChange?: (progress: TabProgress) => void;
 }
 
 interface RemovedPageUndo {
@@ -85,12 +86,17 @@ export function ScanView({
   onBack,
   onOpenScannedDocument,
   onDocumentSaved,
+  onProgressChange,
 }: ScanViewProps) {
   const [pages, setPages] = useState<ScanPageItem[]>([]);
   const [activeStage, setActiveStage] = useState<ScanWorkflowStage>('pages');
   const [activeCropPageId, setActiveCropPageId] = useState<string | null>(null);
   const [hasExportedCurrentState, setHasExportedCurrentState] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+
+  useEffect(() => {
+    onProgressChange?.({ isProcessing: isImporting });
+  }, [isImporting, onProgressChange]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [removedUndo, setRemovedUndo] = useState<RemovedPageUndo | null>(null);
 
@@ -557,7 +563,7 @@ export function ScanView({
 
   return (
     <div
-      className="relative flex min-h-screen flex-col bg-base text-text"
+      className="relative flex min-h-full flex-col bg-base text-text"
       onDragEnter={handleExternalDragEnter}
       onDragOver={handleExternalDragOver}
       onDragLeave={handleExternalDragLeave}

@@ -1,36 +1,52 @@
-import { useEffect, useRef } from 'react';
-import { Clock, FileText, Home, Settings, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FileText, Folder, HelpCircle, Home, Settings, X } from 'lucide-react';
 
 export type HomeNavSection = 'home' | 'recent' | 'settings';
+
+export interface RecentFolderItem {
+  /** Normalized folder path used as key & filter */
+  location: string;
+  /** Short display name of the folder */
+  label: string;
+  /** Number of recent files opened from this folder */
+  fileCount: number;
+}
 
 interface HomeSidebarProps {
   activeSection: HomeNavSection;
   recentCount: number;
-  openTabsCount?: number;
+  recentFolders: RecentFolderItem[];
+  selectedFolder: string | null;
   isMobileOpen: boolean;
   onSelectSection: (section: HomeNavSection) => void;
-  onReturnToWorkspace?: () => void;
+  onSelectFolder: (location: string | null) => void;
+  onOpenHelp?: () => void;
   onCloseMobile: () => void;
 }
 
-const PRIMARY_NAV: Array<{
+const WORKSPACE_NAV: Array<{
   id: HomeNavSection;
   label: string;
   icon: typeof Home;
 }> = [
-  { id: 'home', label: 'Beranda', icon: Home },
-  { id: 'recent', label: 'Terbaru', icon: Clock },
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'recent', label: 'All Documents', icon: FileText },
 ];
+
+const INITIAL_VISIBLE_FOLDERS = 6;
 
 export function HomeSidebar({
   activeSection,
   recentCount,
-  openTabsCount = 0,
+  recentFolders,
+  selectedFolder,
   isMobileOpen,
   onSelectSection,
-  onReturnToWorkspace,
+  onSelectFolder,
+  onOpenHelp,
   onCloseMobile,
 }: HomeSidebarProps) {
+  const [showAllFolders, setShowAllFolders] = useState(false);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -58,17 +74,32 @@ export function HomeSidebar({
     };
   }, [isMobileOpen, onCloseMobile]);
 
-  function handleSelect(section: HomeNavSection) {
+  function handleSelectSection(section: HomeNavSection) {
+    onSelectFolder(null);
     onSelectSection(section);
     if (isMobileOpen) {
       onCloseMobile();
     }
   }
 
+  function handleSelectFolder(location: string) {
+    const next = selectedFolder === location ? null : location;
+    onSelectSection('home');
+    onSelectFolder(next);
+    if (isMobileOpen) {
+      onCloseMobile();
+    }
+  }
+
+  const visibleFolders = showAllFolders
+    ? recentFolders
+    : recentFolders.slice(0, INITIAL_VISIBLE_FOLDERS);
+  const hasMoreFolders = recentFolders.length > INITIAL_VISIBLE_FOLDERS;
+
   const navContent = (
-    <div className="flex h-full flex-col">
-      {/* Brand header */}
-      <div className="flex h-14 items-center justify-between border-b border-border px-4">
+    <div className="flex h-full flex-col bg-surface">
+      {/* Brand header (52px aligned with App Header) */}
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-border px-4">
         <div className="flex items-center gap-2.5">
           <svg
             width="20"
@@ -80,18 +111,17 @@ export function HomeSidebar({
           >
             <path
               d="M19.5 4.5C12.5 4.5 6.5 7.5 5 15.5C4.8 16.6 5.4 17.5 6.4 17.8C13.8 19.6 19.5 14 19.5 4.5Z"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinejoin="round"
+              fill="currentColor"
+              fillOpacity="0.9"
             />
             <path
-              d="M5 19.5C7.5 15.5 11.2 12.2 16 9.5"
-              stroke="currentColor"
+              d="M5 19.5C7.8 15.5 11.4 12.2 16 9.5"
+              stroke="#0E0F11"
               strokeWidth="1.8"
               strokeLinecap="round"
             />
           </svg>
-          <span className="text-base font-semibold tracking-tight text-text">Leaf PDF</span>
+          <span className="text-[15px] font-semibold tracking-tight text-text">Leaf PDF</span>
         </div>
 
         <button
@@ -99,97 +129,181 @@ export function HomeSidebar({
           type="button"
           onClick={onCloseMobile}
           aria-label="Tutup menu navigasi"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text lg:hidden"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text lg:hidden"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Primary navigation */}
-      <nav aria-label="Navigasi utama" className="flex-1 space-y-1 p-3">
-        {PRIMARY_NAV.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={isActive ? 'page' : undefined}
-              onClick={() => handleSelect(item.id)}
-              className={`flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-md px-3 text-[13px] font-medium transition-colors duration-150 lg:min-h-[38px] ${
-                isActive
-                  ? 'bg-surface-elevated text-text'
-                  : 'text-text-secondary hover:bg-surface-elevated/70 hover:text-text active:bg-base'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon
-                  className={`h-4 w-4 shrink-0 ${isActive ? 'text-accent' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{item.label}</span>
-              </span>
-              {item.id === 'recent' && recentCount > 0 && (
-                <span className="font-mono-tabular text-xs text-text-secondary">
-                  {recentCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
-
-        {openTabsCount > 0 && onReturnToWorkspace && (
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (isMobileOpen) onCloseMobile();
-                onReturnToWorkspace();
-              }}
-              className="flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-md border border-border bg-base px-3 text-[13px] font-medium text-text transition-colors duration-150 hover:bg-surface-elevated lg:min-h-[38px]"
-            >
-              <span className="flex items-center gap-2.5">
-                <FileText className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                <span>Tab terbuka</span>
-              </span>
-              <span className="font-mono-tabular text-xs text-accent">{openTabsCount}</span>
-            </button>
+      {/* Primary navigation: 2 sections separated by a horizontal line */}
+      <nav aria-label="Navigasi utama" className="flex-1 overflow-y-auto px-3 py-4">
+        {/* Section 1: WORKSPACE */}
+        <div>
+          <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+            Workspace
+          </p>
+          <div className="space-y-0.5">
+            {WORKSPACE_NAV.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeSection === item.id && selectedFolder === null;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleSelectSection(item.id)}
+                  className={`relative flex h-9 w-full items-center justify-between gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors duration-150 ${
+                    isActive
+                      ? 'bg-[var(--accent-soft)] text-text'
+                      : 'text-text-secondary hover:bg-hover hover:text-text'
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
+                    />
+                  )}
+                  <span className="flex items-center gap-2.5">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        isActive ? 'text-accent' : 'text-text-secondary'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.id === 'recent' && recentCount > 0 && (
+                    <span className="rounded-full bg-surface-elevated px-2 py-0.5 font-mono-tabular text-[11px] text-text-secondary">
+                      {recentCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        )}
+        </div>
+
+        {/* Horizontal divider between Section 1 & Section 2 */}
+        <hr className="my-4 border-border" />
+
+        {/* Section 2: RECENT FOLDERS */}
+        <div>
+          <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+            Recent Folders
+          </p>
+
+          {recentFolders.length === 0 ? (
+            <p className="px-2.5 py-2 text-xs text-text-muted">
+              Belum ada folder dibuka
+            </p>
+          ) : (
+            <div className="space-y-0.5">
+              {visibleFolders.map((folder) => {
+                const isSelected = selectedFolder === folder.location;
+                return (
+                  <button
+                    key={folder.location}
+                    type="button"
+                    title={folder.location}
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectFolder(folder.location)}
+                    className={`relative flex h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 text-[12px] font-medium transition-colors duration-150 ${
+                      isSelected
+                        ? 'bg-[var(--accent-soft)] text-text'
+                        : 'text-text-secondary hover:bg-hover hover:text-text'
+                    }`}
+                  >
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
+                      />
+                    )}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Folder
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isSelected ? 'text-accent' : 'text-text-muted'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{folder.label}</span>
+                    </span>
+                    <span className="shrink-0 font-mono-tabular text-[11px] text-text-muted">
+                      {folder.fileCount} {folder.fileCount === 1 ? 'file' : 'files'}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {hasMoreFolders && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllFolders((prev) => !prev)}
+                  className="mt-1 px-2.5 py-1 text-[11px] font-medium text-text-muted transition-colors duration-150 hover:text-text"
+                >
+                  {showAllFolders
+                    ? 'Show fewer'
+                    : `Show more (${recentFolders.length - INITIAL_VISIBLE_FOLDERS})`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </nav>
 
-      {/* Bottom settings & offline note */}
-      <div className="space-y-2 border-t border-border p-3">
+      {/* Bottom settings & help */}
+      <div className="shrink-0 space-y-0.5 border-t border-border p-3">
         <button
           type="button"
           aria-current={activeSection === 'settings' ? 'page' : undefined}
-          onClick={() => handleSelect('settings')}
-          className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-md px-3 text-[13px] font-medium transition-colors duration-150 lg:min-h-[38px] ${
+          onClick={() => handleSelectSection('settings')}
+          className={`relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors duration-150 ${
             activeSection === 'settings'
-              ? 'bg-surface-elevated text-text'
-              : 'text-text-secondary hover:bg-surface-elevated/70 hover:text-text active:bg-base'
+              ? 'bg-[var(--accent-soft)] text-text'
+              : 'text-text-secondary hover:bg-hover hover:text-text'
           }`}
         >
+          {activeSection === 'settings' && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
+            />
+          )}
           <Settings
-            className={`h-4 w-4 shrink-0 ${activeSection === 'settings' ? 'text-accent' : ''}`}
+            className={`h-4 w-4 shrink-0 ${
+              activeSection === 'settings' ? 'text-accent' : 'text-text-secondary'
+            }`}
             aria-hidden="true"
           />
-          <span>Pengaturan</span>
+          <span>Settings</span>
         </button>
 
-        <p className="px-3 text-xs text-text-secondary">Diproses lokal di perangkat</p>
+        {onOpenHelp && (
+          <button
+            type="button"
+            onClick={() => {
+              if (isMobileOpen) onCloseMobile();
+              onOpenHelp();
+            }}
+            className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text"
+          >
+            <HelpCircle className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+            <span>Help &amp; Support</span>
+          </button>
+        )}
       </div>
     </div>
   );
 
   return (
     <>
-      {/* Desktop rail */}
+      {/* Desktop sidebar (240px per DESIGN.md) */}
       <aside
         aria-label="Sidebar Leaf PDF"
-        className="hidden w-56 shrink-0 border-r border-border bg-surface lg:block"
+        className="hidden h-full w-[240px] shrink-0 border-r border-border bg-surface lg:block"
       >
-        <div className="sticky top-0 h-screen">{navContent}</div>
+        {navContent}
       </aside>
 
       {/* Mobile drawer */}

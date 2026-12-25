@@ -8,6 +8,10 @@ export interface OpenedFile {
   size: number;
   type: string;
   data: Uint8Array;
+  /** Full or relative file path when available from OS/webview/drop */
+  path?: string;
+  /** Parent directory path or folder label derived from path */
+  location?: string;
 }
 
 export interface OpenFilesOptions {

@@ -3,47 +3,101 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* Leaf PDF visual tokens (dark-first) */
-  --color-base: #111315;
-  --color-surface: #1a1d21;
-  --color-surface-elevated: #22262c;
-  --color-border: #2a2f36;
-  --color-text: #e8ecef;
-  --color-text-secondary: #9ca3af;
-  --color-accent: #cbf23d;
-  --color-accent-ink: #111315;
-  --color-info: #38bdf8;
-  --color-error: #f87171;
+  /* Leaf PDF Design System tokens (DESIGN.md — dark-first) */
+  --color-base: #0E0F11;
+  --color-surface: #15171A;
+  --color-surface-elevated: #1E2125;
+  --color-hover: #25292E;
+  --color-border: #2A2E34;
+  --color-border-strong: #383E47;
 
-  /* Single-tier shadow reserved for floating surfaces */
-  --shadow-floating: 0 4px 16px rgb(0 0 0 / 0.4);
+  --color-text: #F2F4F3;
+  --color-text-secondary: #A0A6AF;
+  --color-text-muted: #858D99;
 
-  /* Offline-safe modern sans & monospace stacks */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, "Noto Sans", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", "Courier New", monospace;
+  --color-accent: #CBF23D;
+  --color-accent-hover: #D8F764;
+  --color-accent-ink: #0E0F11;
+
+  --color-success: #4ADE80;
+  --color-warning: #FBBF24;
+  --color-info: #60A5FA;
+  --color-error: #F87171;
+
+  /* Shadows reserved strictly for PDF paper & floating surfaces */
+  --shadow-paper: 0 8px 24px rgb(0 0 0 / 0.45);
+  --shadow-floating: 0 4px 16px rgb(0 0 0 / 0.5);
+
+  /* Offline-safe sans & monospace stacks */
+  --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular,
+    Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
   :root {
     color-scheme: dark;
-    --scrollbar-thumb: var(--color-border);
-    --scrollbar-thumb-hover: #3a414b;
+
+    /* Surfaces */
+    --bg-canvas: #0E0F11;
+    --bg-surface: #15171A;
+    --bg-elevated: #1E2125;
+    --bg-hover: #25292E;
+    --bg-floating: rgba(21, 23, 26, 0.92);
+
+    /* Borders */
+    --border-subtle: #2A2E34;
+    --border-strong: #383E47;
+    --border-active: #CBF23D;
+
+    /* Text */
+    --text-primary: #F2F4F3;
+    --text-secondary: #A0A6AF;
+    --text-muted: #858D99;
+    --text-on-accent: #0E0F11;
+
+    /* Accent */
+    --accent-primary: #CBF23D;
+    --accent-hover: #D8F764;
+    --accent-soft: rgba(203, 242, 61, 0.12);
+    --accent-row-bg: rgba(203, 242, 61, 0.08);
+
+    /* Semantic */
+    --status-success: #4ADE80;
+    --status-success-bg: rgba(74, 222, 128, 0.12);
+    --status-warning: #FBBF24;
+    --status-warning-bg: rgba(251, 191, 36, 0.12);
+    --status-error: #F87171;
+    --status-error-bg: rgba(248, 113, 113, 0.12);
+
+    /* Merge Source File Coding */
+    --source-file-1: #2DD4BF;
+    --source-file-2: #F59E0B;
+    --source-file-3: #60A5FA;
+    --source-file-4: #A78BFA;
+
+    /* Radii */
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+
+    --scrollbar-thumb: var(--border-subtle);
+    --scrollbar-thumb-hover: var(--border-strong);
   }
 
   html,
   body {
-    background-color: var(--color-base);
-    color: var(--color-text);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   ::selection {
-    background-color: color-mix(in srgb, var(--color-accent) 28%, transparent);
-    color: var(--color-text);
+    background-color: color-mix(in srgb, var(--accent-primary) 28%, transparent);
+    color: var(--text-primary);
   }
 
   /* Interaction affordances */
@@ -67,9 +121,9 @@
     cursor: not-allowed;
   }
 
-  /* Clear keyboard focus ring */
+  /* Clear keyboard focus ring (DESIGN.md Section 7) */
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
 
@@ -112,6 +166,10 @@
 }
 
 @layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
   .font-mono-tabular {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;

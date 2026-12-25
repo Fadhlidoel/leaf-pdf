@@ -51,6 +51,7 @@ interface PdfPageCanvasProps {
   pageWatermark?: PdfWatermarkConfig | null;
   pageMatches?: PdfSearchMatch[];
   activeMatchId?: string | null;
+  readingMode?: boolean;
   onDimensionsResolved: (sourcePageNumber: number, dimensions: PdfPageDimensions) => void;
   registerElement: (pageId: string, el: HTMLDivElement | null) => void;
   onRotate: (pageId: string, delta: 90 | -90 | 180) => void;
@@ -102,6 +103,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
   pageWatermark = null,
   pageMatches,
   activeMatchId = null,
+  readingMode = false,
   onDimensionsResolved,
   registerElement,
   onRotate,
@@ -376,20 +378,20 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
         </div>
       </div>
 
-      {/* Rendered page surface */}
+      {/* Rendered page surface (isolated with 1px border & ambient paper shadow per DESIGN.md) */}
       <div
         style={{
           width: `${displayWidth}px`,
           height: `${displayHeight}px`,
         }}
-        className="relative overflow-hidden rounded-sm border border-border bg-surface"
+        className="relative overflow-hidden rounded-[2px] border border-border bg-surface shadow-[var(--shadow-paper)]"
       >
         {isInRenderWindow && (
           <canvas
             ref={canvasRef}
-            className={`block bg-white transition-opacity duration-150 ${
+            className={`block bg-white transition-[opacity,filter] duration-150 ${
               showRenderedCanvas ? 'opacity-100' : 'opacity-0'
-            }`}
+            } ${readingMode ? 'brightness-[0.86] sepia-[0.08] contrast-[0.96]' : ''}`}
           />
         )}
 

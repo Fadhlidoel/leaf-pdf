@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Button, UnsavedChangesModal } from '../../components';
+import { Button, UnsavedChangesModal, type TabProgress } from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
 import {
   buildSuggestedMergeFileName,
@@ -35,6 +35,7 @@ interface MergeViewProps {
   onBack: () => void;
   onSwitchToSplit?: () => void;
   onOpenMergedDocument: (doc: OpenedPdfDocument) => void;
+  onProgressChange?: (progress: TabProgress) => void;
 }
 
 interface MergeSuccessInfo {
@@ -71,6 +72,7 @@ export function MergeView({
   onBack,
   onSwitchToSplit,
   onOpenMergedDocument,
+  onProgressChange,
 }: MergeViewProps) {
   const [items, setItems] = useState<MergeQueueItem[]>([]);
   const [outputName, setOutputName] = useState('');
@@ -93,6 +95,18 @@ export function MergeView({
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   const isBusy = isImporting || isMerging;
+
+  useEffect(() => {
+    if (!isMerging) {
+      onProgressChange?.({ isProcessing: false });
+      return;
+    }
+    const label =
+      exportProgress && typeof exportProgress.percent === 'number'
+        ? `${Math.round(exportProgress.percent)}%`
+        : undefined;
+    onProgressChange?.({ isProcessing: true, label });
+  }, [exportProgress, isMerging, onProgressChange]);
   const isDirty = items.length > 0 && !isSavedCurrentQueue;
 
   useEffect(() => {
@@ -417,7 +431,7 @@ export function MergeView({
 
   return (
     <div
-      className="flex min-h-screen flex-col bg-base text-text"
+      className="flex min-h-full flex-col bg-base text-text"
       onDragEnter={handleExternalDragEnter}
       onDragOver={handleExternalDragOver}
       onDragLeave={handleExternalDragLeave}

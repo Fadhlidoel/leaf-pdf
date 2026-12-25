@@ -577,3 +577,94 @@ export function packageImagesAsZip(images: RenderedPdfPageImage[]): Uint8Array {
     })),
   );
 }
+
+export interface PdfToTextResult {
+  text: string;
+  data: Uint8Array;
+  pageCount: number;
+  wordCount: number;
+  suggestedFileName: string;
+}
+
+/**
+ * Extracts readable plain text from selected PDF pages offline via pdfjs-dist.
+ */
+export async function extractPdfTextDocument(
+  pdfDoc: PDFDocumentProxy,
+  sourcePdfName: string,
+  pageNumbers: number[],
+  onProgress?: (progress: PdfToImageProgress) => void,
+  signal?: AbortSignal,
+): Promise<PdfToTextResult> {
+  if (pageNumbers.length === 0) {
+    throw new Error('Pilih minimal 1 halaman PDF untuk dikonversi ke teks.');
+  }
+
+  const sections: string[] = [];
+
+  for (let i = 0; i < pageNumbers.length; i += 1) {
+    if (signal?.aborted) {
+      throw new DOMException('Konversi dibatalkan.', 'AbortError');
+    }
+
+    const pageNumber = pageNumbers[i];
+    onProgress?.({
+      completed: i,
+      total: pageNumbers.length,
+      currentPage: pageNumber,
+    });
+
+    const page = await pdfDoc.getPage(pageNumber);
+    try {
+      const content = await page.getTextContent();
+      const lines: string[] = [];
+      let currentLine = '';
+
+      for (const rawItem of content.items) {
+        if (!('str' in rawItem)) continue;
+        const textChunk = rawItem.str;
+        const hasEol = 'hasEOL' in rawItem && Boolean(rawItem.hasEOL);
+        if (textChunk) {
+          currentLine += currentLine && !currentLine.endsWith(' ') ? ` ${textChunk}` : textChunk;
+        }
+        if (hasEol) {
+          if (currentLine.trim()) {
+            lines.push(currentLine.trim());
+          }
+          currentLine = '';
+        }
+      }
+      if (currentLine.trim()) {
+        lines.push(currentLine.trim());
+      }
+
+      const pageText = lines.join('\n').trim();
+      sections.push(
+        pageNumbers.length > 1
+          ? `--- Page ${pageNumber} ---\n${pageText}`
+          : pageText,
+      );
+    } finally {
+      page.cleanup();
+    }
+  }
+
+  onProgress?.({
+    completed: pageNumbers.length,
+    total: pageNumbers.length,
+    currentPage: pageNumbers[pageNumbers.length - 1],
+  });
+
+  const text = sections.join('\n\n').trim();
+  const data = new TextEncoder().encode(text);
+  const wordCount = text ? text.split(/\s+/).length : 0;
+  const baseName = sanitizeBaseName(stripExtension(sourcePdfName));
+
+  return {
+    text,
+    data,
+    pageCount: pageNumbers.length,
+    wordCount,
+    suggestedFileName: `${baseName}.txt`,
+  };
+}
