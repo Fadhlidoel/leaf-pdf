@@ -13,14 +13,18 @@ import { Button } from '../../components';
 import type {
   PdfAnnotation,
   PdfWatermarkConfig,
+  SignatureAnnotation,
   TextAlign,
   TextFontFamily,
 } from '../../services/pdf';
+import type { SavedSignature } from '../../services/signature';
 import type {
   AnnotationTool,
   AnnotationToolSettings,
   StagedImageAsset,
+  StagedSignatureAsset,
 } from './PageAnnotationOverlay.tsx';
+import { SignatureSettingsSection } from './SignatureSettingsSection.tsx';
 import { WatermarkSettingsSection } from './WatermarkSettingsSection.tsx';
 import type { WorkspaceFeatureMode } from './WorkspaceFeatureBar.tsx';
 
@@ -32,6 +36,8 @@ interface AnnotationPanelProps {
   activeTool: AnnotationTool;
   toolSettings: AnnotationToolSettings;
   stagedImage: StagedImageAsset | null;
+  stagedSignature: StagedSignatureAsset | null;
+  savedSignatures: SavedSignature[];
   annotations: PdfAnnotation[];
   currentPageAnnotations: PdfAnnotation[];
   selectedAnnotation: PdfAnnotation | null;
@@ -41,6 +47,10 @@ interface AnnotationPanelProps {
   onUpdateToolSettings: (patch: Partial<AnnotationToolSettings>) => void;
   onPickImage: () => void;
   onInsertStagedImageOnCurrentPage: () => void;
+  onOpenSignatureModal: () => void;
+  onSelectSavedSignature: (saved: SavedSignature) => void;
+  onDeleteSavedSignature: (id: string) => void;
+  onInsertStagedSignatureOnCurrentPage: () => void;
   onSelectAnnotation: (id: string | null) => void;
   onUpdateAnnotation: (id: string, patch: Partial<PdfAnnotation>) => void;
   onDeleteAnnotation: (id: string) => void;
@@ -90,6 +100,8 @@ function getPanelTitle(contextType: AnnotationTool): string {
       return 'Pengaturan Teks';
     case 'image':
       return 'Pengaturan Gambar';
+    case 'signature':
+      return 'Pengaturan Tanda Tangan';
     case 'highlight':
       return 'Pengaturan Sorot';
     case 'draw':
@@ -107,6 +119,8 @@ function getAnnotationLabel(ann: PdfAnnotation): string {
       return ann.text.trim() ? `Teks: ${ann.text.trim()}` : 'Teks kosong';
     case 'image':
       return `Gambar: ${ann.fileName}`;
+    case 'signature':
+      return `Tanda tangan: ${ann.label}`;
     case 'highlight':
       return 'Sorot';
     case 'draw':
@@ -122,6 +136,8 @@ export function AnnotationPanel({
   activeTool,
   toolSettings,
   stagedImage,
+  stagedSignature,
+  savedSignatures,
   annotations,
   currentPageAnnotations,
   selectedAnnotation,
@@ -131,6 +147,10 @@ export function AnnotationPanel({
   onUpdateToolSettings,
   onPickImage,
   onInsertStagedImageOnCurrentPage,
+  onOpenSignatureModal,
+  onSelectSavedSignature,
+  onDeleteSavedSignature,
+  onInsertStagedSignatureOnCurrentPage,
   onSelectAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
@@ -526,6 +546,25 @@ export function AnnotationPanel({
                 </div>
               )}
             </section>
+          )}
+
+          {/* SIGNATURE TOOL SETTINGS */}
+          {contextType === 'signature' && (
+            <SignatureSettingsSection
+              currentPage={currentPage}
+              selectedSignature={
+                selectedAnnotation?.type === 'signature'
+                  ? (selectedAnnotation as SignatureAnnotation)
+                  : null
+              }
+              stagedSignature={stagedSignature}
+              savedSignatures={savedSignatures}
+              onOpenSignatureModal={onOpenSignatureModal}
+              onSelectSavedSignature={onSelectSavedSignature}
+              onDeleteSavedSignature={onDeleteSavedSignature}
+              onInsertStagedSignatureOnCurrentPage={onInsertStagedSignatureOnCurrentPage}
+              onUpdateSelectedSignature={(id, patch) => onUpdateAnnotation(id, patch)}
+            />
           )}
 
           {/* HIGHLIGHT TOOL SETTINGS */}

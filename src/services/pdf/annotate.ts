@@ -92,6 +92,22 @@ export interface ImageAnnotation extends BaseAnnotation {
   previewUrl: string;
 }
 
+export interface SignatureAnnotation extends BaseAnnotation {
+  type: 'signature';
+  /** Visual top-left X fraction (0..1) */
+  x: number;
+  /** Visual top-left Y fraction (0..1) */
+  y: number;
+  /** Visual width fraction (0..1) */
+  width: number;
+  /** Visual height fraction (0..1) */
+  height: number;
+  label: string;
+  mimeType: 'image/png';
+  data: Uint8Array;
+  previewUrl: string;
+}
+
 export interface HighlightAnnotation extends BaseAnnotation {
   type: 'highlight';
   x: number;
@@ -112,6 +128,7 @@ export interface DrawAnnotation extends BaseAnnotation {
 export type PdfAnnotation =
   | TextAnnotation
   | ImageAnnotation
+  | SignatureAnnotation
   | HighlightAnnotation
   | DrawAnnotation;
 
@@ -366,7 +383,7 @@ export async function exportAnnotatedPdf(
         continue;
       }
 
-      if (ann.type === 'image') {
+      if (ann.type === 'image' || ann.type === 'signature') {
         const embedded =
           ann.mimeType === 'image/png'
             ? await outputDoc.embedPng(ann.data)

@@ -95,6 +95,7 @@ export type {
   PdfAnnotation,
   PdfMappedRect,
   PdfPoint,
+  SignatureAnnotation,
   TextAlign,
   TextAnnotation,
   TextFontFamily,

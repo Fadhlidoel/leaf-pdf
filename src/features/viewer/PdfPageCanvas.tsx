@@ -24,6 +24,7 @@ import {
   type AnnotationTool,
   type AnnotationToolSettings,
   type StagedImageAsset,
+  type StagedSignatureAsset,
 } from './PageAnnotationOverlay.tsx';
 import { PageWatermarkOverlay } from './PageWatermarkOverlay.tsx';
 
@@ -44,6 +45,7 @@ interface PdfPageCanvasProps {
   activeTool: AnnotationTool;
   toolSettings: AnnotationToolSettings;
   stagedImage: StagedImageAsset | null;
+  stagedSignature: StagedSignatureAsset | null;
   pageAnnotations: PdfAnnotation[];
   selectedAnnotationId: string | null;
   pageWatermark?: PdfWatermarkConfig | null;
@@ -62,6 +64,7 @@ interface PdfPageCanvasProps {
   onAddAnnotation: (annotation: PdfAnnotation) => void;
   onMoveAnnotation: (id: string, dx: number, dy: number) => void;
   onResizeAnnotation: (id: string, width: number, height: number) => void;
+  onRequestSignatureModal?: () => void;
 }
 
 type PageRenderState = 'idle' | 'rendering' | 'rendered' | 'error';
@@ -93,6 +96,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
   activeTool,
   toolSettings,
   stagedImage,
+  stagedSignature,
   pageAnnotations,
   selectedAnnotationId,
   pageWatermark = null,
@@ -111,6 +115,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
   onAddAnnotation,
   onMoveAnnotation,
   onResizeAnnotation,
+  onRequestSignatureModal,
 }: PdfPageCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const renderTaskRef = useRef<RenderTask | null>(null);
@@ -397,7 +402,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
           />
         )}
 
-        {/* Interactive text, image, highlight, and freehand annotation overlay */}
+        {/* Interactive text, image, signature, highlight, and freehand annotation overlay */}
         {showRenderedCanvas && (
           <PageAnnotationOverlay
             pageId={pageId}
@@ -409,10 +414,12 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
             selectedAnnotationId={selectedAnnotationId}
             toolSettings={toolSettings}
             stagedImage={stagedImage}
+            stagedSignature={stagedSignature}
             onSelectAnnotation={onSelectAnnotation}
             onAddAnnotation={onAddAnnotation}
             onMoveAnnotation={onMoveAnnotation}
             onResizeAnnotation={onResizeAnnotation}
+            onRequestSignatureModal={onRequestSignatureModal}
           />
         )}
 

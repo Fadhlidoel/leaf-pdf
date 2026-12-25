@@ -26,6 +26,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  Signature,
   SlidersHorizontal,
   Stamp,
   Trash2,
@@ -64,8 +65,16 @@ import {
   type PdfPageTextCache,
   type PdfSearchMatch,
   type PdfWatermarkConfig,
+  type SignatureAnnotation,
   type WatermarkImageAsset,
 } from '../../services/pdf';
+import {
+  dataUrlToUint8Array,
+  deleteSavedSignature,
+  loadSavedSignatures,
+  saveSignatureToLocal,
+  type SavedSignature,
+} from '../../services/signature';
 import { AnnotationPanel } from './AnnotationPanel.tsx';
 import { FloatingToolPill } from './FloatingToolPill.tsx';
 import { OrganizePagesGrid } from './OrganizePagesGrid.tsx';
@@ -73,8 +82,10 @@ import type {
   AnnotationTool,
   AnnotationToolSettings,
   StagedImageAsset,
+  StagedSignatureAsset,
 } from './PageAnnotationOverlay.tsx';
 import { PdfPageCanvas } from './PdfPageCanvas.tsx';
+import { SignatureModal, type CreatedSignaturePayload } from './SignatureModal.tsx';
 import { ThumbnailSidebar } from './ThumbnailSidebar.tsx';
 import { ViewerToolbar, type ZoomMode } from './ViewerToolbar.tsx';
 import { WorkspaceFeatureBar, type WorkspaceFeatureMode } from './WorkspaceFeatureBar.tsx';
@@ -229,8 +240,13 @@ function buildEditChangeSummary(
   if (isReordered) {
     parts.push('urutan halaman diubah');
   }
-  if (annotations.length > 0) {
-    parts.push(`${annotations.length} anotasi`);
+  const signatureCount = annotations.filter((ann) => ann.type === 'signature').length;
+  const otherAnnotationCount = annotations.length - signatureCount;
+  if (signatureCount > 0) {
+    parts.push(`${signatureCount} tanda tangan`);
+  }
+  if (otherAnnotationCount > 0) {
+    parts.push(`${otherAnnotationCount} anotasi`);
   }
   if (isWatermarkRenderable(watermark)) {
     parts.push(watermark.kind === 'text' ? 'watermark teks' : 'watermark gambar');
@@ -328,11 +344,16 @@ export function PdfViewer({
   );
   const [isOrganizeMode, setIsOrganizeMode] = useState(false);
 
-  // Annotation tool state
+  // Annotation & signature tool state
   const [activeTool, setActiveTool] = useState<AnnotationTool>('select');
   const [toolSettings, setToolSettings] = useState<AnnotationToolSettings>(DEFAULT_TOOL_SETTINGS);
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
   const [stagedImage, setStagedImage] = useState<StagedImageAsset | null>(null);
+  const [savedSignatures, setSavedSignatures] = useState<SavedSignature[]>(() =>
+    loadSavedSignatures(),
+  );
+  const [stagedSignature, setStagedSignature] = useState<StagedSignatureAsset | null>(null);
+  const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
   const createdObjectUrlsRef = useRef<string[]>([]);
 
   // Direct drag-and-drop state on main reading canvas
@@ -710,7 +731,11 @@ export function PdfViewer({
         ...snap,
         annotations: [...snap.annotations, annotation],
       }));
-      if (annotation.type === 'text' || annotation.type === 'image') {
+      if (
+        annotation.type === 'text' ||
+        annotation.type === 'image' ||
+        annotation.type === 'signature'
+      ) {
         setActiveTool('select');
       }
     },
@@ -750,7 +775,10 @@ export function PdfViewer({
       commitEditorMutation((snap) => ({
         ...snap,
         annotations: snap.annotations.map((ann) => {
-          if (ann.id !== id || (ann.type !== 'image' && ann.type !== 'highlight')) {
+          if (
+            ann.id !== id ||
+            (ann.type !== 'image' && ann.type !== 'signature' && ann.type !== 'highlight')
+          ) {
             return ann;
           }
           return {
@@ -793,14 +821,80 @@ export function PdfViewer({
     setToolSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const handleSelectTool = useCallback((tool: AnnotationTool) => {
-    setIsOrganizeMode(false);
-    setActiveTool(tool);
-    if (tool !== 'select') {
+  const handleSelectSavedSignature = useCallback((saved: SavedSignature) => {
+    try {
+      const data = dataUrlToUint8Array(saved.dataUrl);
+      setStagedSignature({
+        savedId: saved.id,
+        label: saved.label,
+        data,
+        previewUrl: saved.dataUrl,
+        naturalWidth: saved.naturalWidth,
+        naturalHeight: saved.naturalHeight,
+      });
       setSelectedAnnotationId(null);
-      setIsAnnotationPanelOpen(true);
+      setActiveTool('signature');
+      setSaveErrorMessage(null);
+    } catch {
+      setSaveErrorMessage('Gagal memuat tanda tangan tersimpan. Silakan buat tanda tangan baru.');
     }
   }, []);
+
+  const handleConfirmCreatedSignature = useCallback((payload: CreatedSignaturePayload) => {
+    let savedId: string | undefined;
+    if (payload.saveLocally) {
+      const result = saveSignatureToLocal({
+        label: payload.label,
+        kind: payload.kind,
+        dataUrl: payload.dataUrl,
+        naturalWidth: payload.naturalWidth,
+        naturalHeight: payload.naturalHeight,
+      });
+      savedId = result.saved.id;
+      setSavedSignatures(result.list);
+    }
+
+    setStagedSignature({
+      savedId,
+      label: payload.label,
+      data: payload.data,
+      previewUrl: payload.dataUrl,
+      naturalWidth: payload.naturalWidth,
+      naturalHeight: payload.naturalHeight,
+    });
+    setIsSignatureModalOpen(false);
+    setActiveFeature('edit');
+    setIsOrganizeMode(false);
+    setSelectedAnnotationId(null);
+    setActiveTool('signature');
+    setIsAnnotationPanelOpen(true);
+    setSaveErrorMessage(null);
+  }, []);
+
+  const handleDeleteSavedSignature = useCallback((id: string) => {
+    const next = deleteSavedSignature(id);
+    setSavedSignatures(next);
+    setStagedSignature((curr) => (curr?.savedId === id ? null : curr));
+  }, []);
+
+  const handleSelectTool = useCallback(
+    (tool: AnnotationTool) => {
+      setIsOrganizeMode(false);
+      setActiveTool(tool);
+      if (tool !== 'select') {
+        setSelectedAnnotationId(null);
+        setIsAnnotationPanelOpen(true);
+      }
+      if (tool === 'signature' && !stagedSignature) {
+        if (savedSignatures.length > 0) {
+          handleSelectSavedSignature(savedSignatures[0]);
+        } else {
+          setIsSignatureModalOpen(true);
+        }
+      }
+    },
+    [handleSelectSavedSignature, savedSignatures, stagedSignature],
+  );
 
   const handleSelectFeature = useCallback((mode: WorkspaceFeatureMode) => {
     setActiveFeature(mode);
@@ -1172,6 +1266,44 @@ export function PdfViewer({
     setSelectedAnnotationId(ann.id);
   }, [activePageSpec, handleAddAnnotation, loadState, pageDimensions, stagedImage]);
 
+  const handleInsertStagedSignatureOnCurrentPage = useCallback(() => {
+    if (!stagedSignature || !activePageSpec) return;
+    const rawDims =
+      pageDimensions[activePageSpec.sourcePageNumber] ??
+      (loadState.status === 'ready' ? loadState.defaultPageSize : FALLBACK_PAGE_SIZE);
+    const isQuarter = activePageSpec.rotationDelta === 90 || activePageSpec.rotationDelta === 270;
+    const pageW = isQuarter ? rawDims.height : rawDims.width;
+    const pageH = isQuarter ? rawDims.width : rawDims.height;
+
+    const aspect =
+      stagedSignature.naturalHeight > 0
+        ? stagedSignature.naturalWidth / stagedSignature.naturalHeight
+        : 2.5;
+    let wNorm = 0.24;
+    let hNorm = (wNorm * pageW) / Math.max(0.15, aspect) / Math.max(1, pageH);
+    if (hNorm > 0.45) {
+      hNorm = 0.45;
+      wNorm = Math.min(0.8, (hNorm * pageH * Math.max(0.15, aspect)) / Math.max(1, pageW));
+    }
+
+    const ann: SignatureAnnotation = {
+      id: `sig-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      pageId: activePageSpec.id,
+      type: 'signature',
+      x: Math.max(0, (1 - wNorm) / 2),
+      y: Math.max(0, (1 - hNorm) / 2),
+      width: wNorm,
+      height: hNorm,
+      label: stagedSignature.label,
+      mimeType: 'image/png',
+      data: stagedSignature.data,
+      previewUrl: stagedSignature.previewUrl,
+      color: '#111315',
+    };
+    handleAddAnnotation(ann);
+    setSelectedAnnotationId(ann.id);
+  }, [activePageSpec, handleAddAnnotation, loadState, pageDimensions, stagedSignature]);
+
   const referencePageDims = useMemo(() => {
     return loadState.status === 'ready' ? loadState.referencePageSize : FALLBACK_PAGE_SIZE;
   }, [loadState]);
@@ -1402,7 +1534,14 @@ export function PdfViewer({
         return;
       }
 
-      if (isPaletteOpen || isSaveDialogOpen || isUnsavedModalOpen || !canUseDocumentTools) return;
+      if (
+        isPaletteOpen ||
+        isSaveDialogOpen ||
+        isUnsavedModalOpen ||
+        isSignatureModalOpen ||
+        !canUseDocumentTools
+      )
+        return;
       if (isEditableElement(event.target)) return;
 
       if (hasModifier && lowerKey === 'z' && !event.shiftKey) {
@@ -1504,6 +1643,7 @@ export function PdfViewer({
     isPaletteOpen,
     isSaveDialogOpen,
     isSaving,
+    isSignatureModalOpen,
     isUnsavedModalOpen,
     totalPages,
     onOpenAnother,
@@ -1523,6 +1663,22 @@ export function PdfViewer({
 
   const commands = useMemo<CommandItem[]>(() => {
     return [
+      {
+        id: 'open-signature',
+        label: 'Tambah tanda tangan (TTD)',
+        group: 'Edit',
+        keywords: ['ttd', 'tanda tangan', 'signature', 'sign', 'paraf'],
+        icon: Signature,
+        disabled: !canUseDocumentTools,
+        onSelect: () => {
+          setActiveFeature('edit');
+          setIsOrganizeMode(false);
+          setActiveTool('signature');
+          setSelectedAnnotationId(null);
+          setIsAnnotationPanelOpen(true);
+          setIsSignatureModalOpen(true);
+        },
+      },
       {
         id: 'open-watermark',
         label: watermark ? 'Atur watermark dokumen' : 'Tambah watermark dokumen',
@@ -2000,6 +2156,7 @@ export function PdfViewer({
                     activeTool={activeFeature === 'edit' ? activeTool : 'select'}
                     toolSettings={toolSettings}
                     stagedImage={stagedImage}
+                    stagedSignature={stagedSignature}
                     pageAnnotations={annotationsByPageId.get(spec.id) ?? []}
                     selectedAnnotationId={selectedAnnotationId}
                     pageWatermark={
@@ -2020,6 +2177,7 @@ export function PdfViewer({
                     onAddAnnotation={handleAddAnnotation}
                     onMoveAnnotation={handleMoveAnnotation}
                     onResizeAnnotation={handleResizeAnnotation}
+                    onRequestSignatureModal={() => setIsSignatureModalOpen(true)}
                   />
                 ))}
               </div>
@@ -2056,6 +2214,8 @@ export function PdfViewer({
             activeTool={activeTool}
             toolSettings={toolSettings}
             stagedImage={stagedImage}
+            stagedSignature={stagedSignature}
+            savedSignatures={savedSignatures}
             annotations={annotations}
             currentPageAnnotations={currentPageAnnotations}
             selectedAnnotation={selectedAnnotation}
@@ -2065,6 +2225,10 @@ export function PdfViewer({
             onUpdateToolSettings={handleUpdateToolSettings}
             onPickImage={() => void handlePickImage()}
             onInsertStagedImageOnCurrentPage={handleInsertStagedImageOnCurrentPage}
+            onOpenSignatureModal={() => setIsSignatureModalOpen(true)}
+            onSelectSavedSignature={handleSelectSavedSignature}
+            onDeleteSavedSignature={handleDeleteSavedSignature}
+            onInsertStagedSignatureOnCurrentPage={handleInsertStagedSignatureOnCurrentPage}
             onSelectAnnotation={setSelectedAnnotationId}
             onUpdateAnnotation={handleUpdateAnnotation}
             onDeleteAnnotation={handleDeleteAnnotation}
@@ -2081,6 +2245,14 @@ export function PdfViewer({
           isOpen={isPaletteOpen}
           commands={commands}
           onClose={() => setIsPaletteOpen(false)}
+        />
+      )}
+
+      {isSignatureModalOpen && (
+        <SignatureModal
+          isOpen={isSignatureModalOpen}
+          onClose={() => setIsSignatureModalOpen(false)}
+          onConfirm={handleConfirmCreatedSignature}
         />
       )}
 

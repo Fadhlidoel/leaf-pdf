@@ -5,12 +5,20 @@ import type {
   ImageAnnotation,
   NormalizedPoint,
   PdfAnnotation,
+  SignatureAnnotation,
   TextAlign,
   TextAnnotation,
   TextFontFamily,
 } from '../../services/pdf';
 
-export type AnnotationTool = 'select' | 'text' | 'image' | 'highlight' | 'draw' | 'watermark';
+export type AnnotationTool =
+  | 'select'
+  | 'text'
+  | 'image'
+  | 'signature'
+  | 'highlight'
+  | 'draw'
+  | 'watermark';
 
 export interface AnnotationToolSettings {
   textColor: string;
@@ -46,6 +54,15 @@ export interface StagedImageAsset {
   naturalHeight: number;
 }
 
+export interface StagedSignatureAsset {
+  savedId?: string;
+  label: string;
+  data: Uint8Array;
+  previewUrl: string;
+  naturalWidth: number;
+  naturalHeight: number;
+}
+
 interface PageAnnotationOverlayProps {
   pageId: string;
   displayWidth: number;
@@ -56,10 +73,12 @@ interface PageAnnotationOverlayProps {
   selectedAnnotationId: string | null;
   toolSettings: AnnotationToolSettings;
   stagedImage: StagedImageAsset | null;
+  stagedSignature: StagedSignatureAsset | null;
   onSelectAnnotation: (id: string | null) => void;
   onAddAnnotation: (annotation: PdfAnnotation) => void;
   onMoveAnnotation: (id: string, dx: number, dy: number) => void;
   onResizeAnnotation: (id: string, width: number, height: number) => void;
+  onRequestSignatureModal?: () => void;
 }
 
 type ActiveGesture =
@@ -130,10 +149,12 @@ export function PageAnnotationOverlay({
   selectedAnnotationId,
   toolSettings,
   stagedImage,
+  stagedSignature,
   onSelectAnnotation,
   onAddAnnotation,
   onMoveAnnotation,
   onResizeAnnotation,
+  onRequestSignatureModal,
 }: PageAnnotationOverlayProps) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const gestureRef = useRef<ActiveGesture | null>(null);
@@ -227,7 +248,7 @@ export function PageAnnotationOverlay({
 
   function startResizingAnnotation(
     event: PointerEvent<HTMLElement>,
-    ann: ImageAnnotation | HighlightAnnotation,
+    ann: ImageAnnotation | SignatureAnnotation | HighlightAnnotation,
   ) {
     if (activeTool !== 'select') return;
     if (event.button !== 0) return;
@@ -247,7 +268,7 @@ export function PageAnnotationOverlay({
       originH: ann.height,
       maxW: Math.max(0.04, 1 - ann.x),
       maxH: Math.max(0.02, 1 - ann.y),
-      lockAspect: ann.type === 'image',
+      lockAspect: ann.type === 'image' || ann.type === 'signature',
       width: ann.width,
       height: ann.height,
     };
@@ -317,6 +338,48 @@ export function PageAnnotationOverlay({
         data: stagedImage.data,
         previewUrl: stagedImage.previewUrl,
         color: '#000000',
+      };
+      onAddAnnotation(ann);
+      onSelectAnnotation(ann.id);
+      return;
+    }
+
+    if (activeTool === 'signature') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!stagedSignature) {
+        onRequestSignatureModal?.();
+        return;
+      }
+      const aspect =
+        stagedSignature.naturalHeight > 0
+          ? stagedSignature.naturalWidth / stagedSignature.naturalHeight
+          : 2.5;
+      let wNorm = 0.24;
+      let pixelW = wNorm * displayWidth;
+      let pixelH = pixelW / Math.max(0.15, aspect);
+      let hNorm = pixelH / Math.max(1, displayHeight);
+
+      if (hNorm > 0.45) {
+        hNorm = 0.45;
+        pixelH = hNorm * displayHeight;
+        pixelW = pixelH * Math.max(0.15, aspect);
+        wNorm = Math.min(0.8, pixelW / Math.max(1, displayWidth));
+      }
+
+      const ann: SignatureAnnotation = {
+        id: createAnnotationId('sig'),
+        pageId,
+        type: 'signature',
+        x: clamp01(Math.min(1 - wNorm, pt.x - wNorm / 2)),
+        y: clamp01(Math.min(1 - hNorm, pt.y - hNorm / 2)),
+        width: wNorm,
+        height: hNorm,
+        label: stagedSignature.label,
+        mimeType: 'image/png',
+        data: stagedSignature.data,
+        previewUrl: stagedSignature.previewUrl,
+        color: '#111315',
       };
       onAddAnnotation(ann);
       onSelectAnnotation(ann.id);
@@ -484,7 +547,10 @@ export function PageAnnotationOverlay({
   const cursorClass =
     activeTool === 'text'
       ? 'cursor-text'
-      : activeTool === 'highlight' || activeTool === 'draw' || activeTool === 'image'
+      : activeTool === 'highlight' ||
+          activeTool === 'draw' ||
+          activeTool === 'image' ||
+          activeTool === 'signature'
         ? 'cursor-crosshair'
         : 'cursor-default';
 
@@ -496,6 +562,9 @@ export function PageAnnotationOverlay({
   );
   const imageAnnotations = annotations.filter(
     (ann): ann is ImageAnnotation => ann.type === 'image',
+  );
+  const signatureAnnotations = annotations.filter(
+    (ann): ann is SignatureAnnotation => ann.type === 'signature',
   );
   const textAnnotations = annotations.filter(
     (ann): ann is TextAnnotation => ann.type === 'text',
@@ -695,6 +764,46 @@ export function PageAnnotationOverlay({
               <div
                 role="presentation"
                 title="Seret untuk mengubah ukuran gambar"
+                onPointerDown={(e) => startResizingAnnotation(e, ann)}
+                className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border border-base bg-accent shadow"
+              />
+            )}
+          </div>
+        );
+      })}
+
+      {/* Visual signatures (movable & aspect-locked resizable via bottom-right corner handle) */}
+      {signatureAnnotations.map((ann) => {
+        const dx = movePreview?.id === ann.id ? movePreview.dx : 0;
+        const dy = movePreview?.id === ann.id ? movePreview.dy : 0;
+        const w = resizePreview?.id === ann.id ? resizePreview.width : ann.width;
+        const h = resizePreview?.id === ann.id ? resizePreview.height : ann.height;
+        const isSelected = ann.id === selectedAnnotationId;
+
+        return (
+          <div
+            key={ann.id}
+            onPointerDown={(e) => startMovingAnnotation(e, ann)}
+            style={{
+              left: `${(ann.x + dx) * 100}%`,
+              top: `${(ann.y + dy) * 100}%`,
+              width: `${w * 100}%`,
+              height: `${h * 100}%`,
+            }}
+            className={`absolute touch-none ${
+              activeTool === 'select' ? 'cursor-move' : 'pointer-events-none'
+            } ${isSelected ? 'ring-2 ring-accent' : ''}`}
+          >
+            <img
+              src={ann.previewUrl}
+              alt={`Tanda tangan ${ann.label}`}
+              draggable={false}
+              className="pointer-events-none h-full w-full object-fill"
+            />
+            {isSelected && activeTool === 'select' && (
+              <div
+                role="presentation"
+                title="Seret untuk mengubah ukuran tanda tangan"
                 onPointerDown={(e) => startResizingAnnotation(e, ann)}
                 className="absolute -right-1.5 -bottom-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border border-base bg-accent shadow"
               />
