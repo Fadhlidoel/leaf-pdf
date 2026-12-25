@@ -17,6 +17,7 @@ import {
   FolderOpen,
   LayoutGrid,
   Loader2,
+  Lock,
   Maximize2,
   Minus,
   MoveHorizontal,
@@ -36,6 +37,7 @@ import {
 import {
   Button,
   CommandPalette,
+  ProtectPdfModal,
   SavePdfDialog,
   UnsavedChangesModal,
   type CommandItem,
@@ -354,6 +356,7 @@ export function PdfViewer({
   );
   const [stagedSignature, setStagedSignature] = useState<StagedSignatureAsset | null>(null);
   const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
+  const [isProtectModalOpen, setIsProtectModalOpen] = useState(false);
   const createdObjectUrlsRef = useRef<string[]>([]);
 
   // Direct drag-and-drop state on main reading canvas
@@ -1539,6 +1542,7 @@ export function PdfViewer({
         isSaveDialogOpen ||
         isUnsavedModalOpen ||
         isSignatureModalOpen ||
+        isProtectModalOpen ||
         !canUseDocumentTools
       )
         return;
@@ -1641,6 +1645,7 @@ export function PdfViewer({
     canRedo,
     isOrganizeMode,
     isPaletteOpen,
+    isProtectModalOpen,
     isSaveDialogOpen,
     isSaving,
     isSignatureModalOpen,
@@ -1677,6 +1682,17 @@ export function PdfViewer({
           setSelectedAnnotationId(null);
           setIsAnnotationPanelOpen(true);
           setIsSignatureModalOpen(true);
+        },
+      },
+      {
+        id: 'open-protect-pdf',
+        label: 'Kunci PDF dengan kata sandi (AES-256)',
+        group: 'Keamanan',
+        keywords: ['lock', 'kunci', 'password', 'encrypt', 'enkripsi', 'proteksi', 'sandi'],
+        icon: Lock,
+        disabled: !canUseDocumentTools || isSaving,
+        onSelect: () => {
+          setIsProtectModalOpen(true);
         },
       },
       {
@@ -2047,6 +2063,7 @@ export function PdfViewer({
               onToggleCollapse={() => setIsToolPillCollapsed((v) => !v)}
               onSelectTool={handleSelectTool}
               onToggleOrganize={() => setIsOrganizeMode((v) => !v)}
+              onOpenProtectPdf={() => setIsProtectModalOpen(true)}
               onUndo={handleUndo}
               onRedo={handleRedo}
               onRotateCurrentPage={(delta) => {
@@ -2253,6 +2270,33 @@ export function PdfViewer({
           isOpen={isSignatureModalOpen}
           onClose={() => setIsSignatureModalOpen(false)}
           onConfirm={handleConfirmCreatedSignature}
+        />
+      )}
+
+      {isProtectModalOpen && (
+        <ProtectPdfModal
+          isOpen={isProtectModalOpen}
+          sourceName={openedDoc.name}
+          getSourceBytes={async () => {
+            const snap = editorHistory.present;
+            if (!isDirty) {
+              return openedDoc.data;
+            }
+            const built = await exportAnnotatedPdf(
+              { name: openedDoc.name, data: openedDoc.data },
+              snap.pages,
+              snap.annotations,
+              undefined,
+              snap.watermark,
+            );
+            return built.data;
+          }}
+          onClose={() => setIsProtectModalOpen(false)}
+          onSuccess={({ fileName, byteLength }) => {
+            setSaveSuccessMessage(
+              `Dokumen terkunci berhasil disimpan ke "${fileName}" (${formatFileSize(byteLength)}).`,
+            );
+          }}
         />
       )}
 

@@ -41,7 +41,7 @@ export {
   openPdfDocument,
 } from './document.ts';
 export { runPdfExportPipeline } from './exportPipeline.ts';
-export { inspectPdfBytes } from './inspect.ts';
+export { inspectPdfBytes, isPdfPasswordError } from './inspect.ts';
 export {
   buildSuggestedMergeFileName,
   mergePdfDocuments,
@@ -54,6 +54,14 @@ export {
   hasPageOrganizationChanges,
   normalizeRotation,
 } from './organize.ts';
+export {
+  buildProtectedPdfFileName,
+  buildUnlockedPdfFileName,
+  PdfPasswordError,
+  protectPdfDocument,
+  setPdfSecurityBackend,
+  unlockPdfDocument,
+} from './security.ts';
 export { searchPdfDocument } from './search.ts';
 export {
   buildSuggestedExtractFileName,
@@ -82,6 +90,13 @@ export type {
   PdfPageDimensions,
   RenderTask,
 } from './document.ts';
+export type {
+  PdfEncryptionPermissions,
+  PdfSecurityBackend,
+  ProtectPdfOptions,
+  ProtectPdfResult,
+  UnlockPdfResult,
+} from './security.ts';
 export type {
   PdfMatchRect,
   PdfPageTextCache,

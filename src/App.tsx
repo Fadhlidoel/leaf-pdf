@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
-import { fileService } from './services/file';
-import { inspectPdfBytes, validatePdfFile } from './services/pdf';
+import { UnlockPdfModal } from './components';
+import { fileService, type OpenedFile } from './services/file';
+import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from './services/pdf';
 import { recordRecentFile } from './services/recentFiles';
 import { loadAppSettings, saveAppSettings, type AppSettings } from './services/settings';
 import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './features/home';
@@ -46,6 +47,7 @@ function App() {
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [isOpeningTab, setIsOpeningTab] = useState(false);
   const [viewerError, setViewerError] = useState<string | null>(null);
+  const [pendingUnlockTabFile, setPendingUnlockTabFile] = useState<OpenedFile | null>(null);
 
   const viewerHandlesRef = useRef<Map<string, PdfViewerHandle>>(new Map());
 
@@ -116,20 +118,30 @@ function App() {
         return;
       }
 
-      const info = await inspectPdfBytes(file.data);
-      openDocumentInTab(
-        {
-          name: file.name,
-          size: file.size,
-          numPages: info.numPages,
-          title: info.title,
-          data: file.data,
-        },
-        'view',
-      );
+      try {
+        const info = await inspectPdfBytes(file.data);
+        openDocumentInTab(
+          {
+            name: file.name,
+            size: file.size,
+            numPages: info.numPages,
+            title: info.title,
+            data: file.data,
+          },
+          'view',
+        );
+      } catch (error) {
+        if (isPdfPasswordError(error)) {
+          setPendingUnlockTabFile(file);
+          return;
+        }
+        setViewerError(
+          'Dokumen yang dipilih tidak dapat dibaca. File mungkin rusak atau bukan PDF yang valid.',
+        );
+      }
     } catch {
       setViewerError(
-        'Dokumen yang dipilih tidak dapat dibaca. File mungkin rusak atau dilindungi kata sandi.',
+        'Gagal membuka pemilih file perangkat. Silakan coba lagi.',
       );
     } finally {
       setIsOpeningTab(false);
@@ -315,6 +327,27 @@ function App() {
           onOpenConvert={(direction = 'image-to-pdf') =>
             setRoute({ type: 'convert', direction })
           }
+        />
+      )}
+      {pendingUnlockTabFile && (
+        <UnlockPdfModal
+          isOpen={Boolean(pendingUnlockTabFile)}
+          fileName={pendingUnlockTabFile.name}
+          fileData={pendingUnlockTabFile.data}
+          onClose={() => setPendingUnlockTabFile(null)}
+          onUnlocked={(doc) => {
+            setPendingUnlockTabFile(null);
+            openDocumentInTab(
+              {
+                name: doc.name,
+                size: doc.size,
+                numPages: doc.numPages,
+                title: doc.title,
+                data: doc.data,
+              },
+              'view',
+            );
+          }}
         />
       )}
     </>

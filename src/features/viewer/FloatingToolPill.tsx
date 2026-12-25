@@ -4,6 +4,7 @@ import {
   Highlighter,
   ImagePlus,
   LayoutGrid,
+  Lock,
   MousePointer2,
   PenTool,
   Redo2,
@@ -28,6 +29,7 @@ interface FloatingToolPillProps {
   onToggleCollapse: () => void;
   onSelectTool: (tool: AnnotationTool) => void;
   onToggleOrganize: () => void;
+  onOpenProtectPdf?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onRotateCurrentPage: (delta: 90 | -90) => void;
@@ -58,6 +60,7 @@ export function FloatingToolPill({
   onToggleCollapse,
   onSelectTool,
   onToggleOrganize,
+  onOpenProtectPdf,
   onUndo,
   onRedo,
   onRotateCurrentPage,
@@ -156,6 +159,20 @@ export function FloatingToolPill({
               <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="hidden xl:inline">Atur halaman</span>
             </button>
+
+            {onOpenProtectPdf && (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={onOpenProtectPdf}
+                aria-label="Kunci PDF dengan kata sandi"
+                title="Kunci PDF dengan kata sandi"
+                className={`${toolBtnBase} text-text-secondary hover:bg-surface hover:text-text active:bg-base`}
+              >
+                <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="hidden xl:inline">Kunci</span>
+              </button>
+            )}
           </>
         ) : (
           <>

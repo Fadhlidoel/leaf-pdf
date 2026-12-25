@@ -8,17 +8,25 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  Lock,
   Menu,
   Minimize2,
   PenTool,
   ScanLine,
   Scissors,
   Search,
+  Unlock,
   X,
 } from 'lucide-react';
-import { Button, CommandPalette, type CommandItem } from '../../components';
+import {
+  Button,
+  CommandPalette,
+  ProtectPdfModal,
+  UnlockPdfModal,
+  type CommandItem,
+} from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
-import { inspectPdfBytes, validatePdfFile } from '../../services/pdf';
+import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from '../../services/pdf';
 import {
   clearRecentFiles,
   getRecentFileData,
@@ -129,6 +137,11 @@ export function HomeView({
   const [openState, setOpenState] = useState<OpenState>({ status: 'idle' });
   const [isDragActive, setIsDragActive] = useState(false);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [pendingUnlockFile, setPendingUnlockFile] = useState<{
+    file: OpenedFile;
+    launchMode: ViewerLaunchMode;
+  } | null>(null);
+  const [pendingProtectFile, setPendingProtectFile] = useState<OpenedFile | null>(null);
   const dragDepthRef = useRef(0);
 
   // Recent files state (loading, populated/empty, error, per-row error)
@@ -201,10 +214,15 @@ export function HomeView({
           },
           launchMode,
         );
-      } catch {
+      } catch (error) {
+        if (isPdfPasswordError(error)) {
+          setOpenState({ status: 'idle' });
+          setPendingUnlockFile({ file, launchMode });
+          return;
+        }
         setOpenState({
           status: 'error',
-          message: `Dokumen "${file.name}" tidak dapat dibaca. File mungkin rusak atau dilindungi kata sandi.`,
+          message: `Dokumen "${file.name}" tidak dapat dibaca. File mungkin rusak atau bukan PDF yang valid.`,
         });
       }
     },
@@ -326,6 +344,30 @@ export function HomeView({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handlePickFile]);
 
+  const handlePickFileForProtect = useCallback(async () => {
+    try {
+      const files = await fileService.openFiles({
+        multiple: false,
+        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+      });
+      const file = files[0];
+      if (!file) return;
+
+      const validation = validatePdfFile(file);
+      if (!validation.ok) {
+        setOpenState({ status: 'error', message: validation.message });
+        return;
+      }
+
+      setPendingProtectFile(file);
+    } catch {
+      setOpenState({
+        status: 'error',
+        message: 'Gagal memilih file PDF untuk dikunci.',
+      });
+    }
+  }, []);
+
   const homeCommands = useMemo<CommandItem[]>(
     () => [
       {
@@ -409,8 +451,36 @@ export function HomeView({
           onOpenConvert('pdf-to-image');
         },
       },
+      {
+        id: 'home-protect-pdf',
+        label: 'Kunci PDF dengan kata sandi (AES-256)',
+        group: 'Keamanan',
+        keywords: ['lock', 'kunci', 'password', 'encrypt', 'enkripsi', 'proteksi', 'sandi'],
+        icon: Lock,
+        onSelect: () => {
+          void handlePickFileForProtect();
+        },
+      },
+      {
+        id: 'home-unlock-pdf',
+        label: 'Buka kunci (Unlock) PDF berpassword',
+        group: 'Keamanan',
+        keywords: ['unlock', 'buka kunci', 'decrypt', 'password', 'sandi', 'hapus password'],
+        icon: Unlock,
+        onSelect: () => {
+          void handlePickFile('view');
+        },
+      },
     ],
-    [handlePickFile, onOpenCompress, onOpenConvert, onOpenMerge, onOpenScan, onOpenSplit],
+    [
+      handlePickFile,
+      handlePickFileForProtect,
+      onOpenCompress,
+      onOpenConvert,
+      onOpenMerge,
+      onOpenScan,
+      onOpenSplit,
+    ],
   );
 
   function handleDragEnter(event: DragEvent<HTMLDivElement>) {
@@ -780,6 +850,38 @@ export function HomeView({
           isOpen={isPaletteOpen}
           commands={homeCommands}
           onClose={() => setIsPaletteOpen(false)}
+        />
+      )}
+
+      {pendingUnlockFile && (
+        <UnlockPdfModal
+          isOpen={Boolean(pendingUnlockFile)}
+          fileName={pendingUnlockFile.file.name}
+          fileData={pendingUnlockFile.file.data}
+          onClose={() => setPendingUnlockFile(null)}
+          onUnlocked={(doc) => {
+            const mode = pendingUnlockFile.launchMode;
+            setPendingUnlockFile(null);
+            onOpenDocument(
+              {
+                name: doc.name,
+                size: doc.size,
+                numPages: doc.numPages,
+                title: doc.title,
+                data: doc.data,
+              },
+              mode,
+            );
+          }}
+        />
+      )}
+
+      {pendingProtectFile && (
+        <ProtectPdfModal
+          isOpen={Boolean(pendingProtectFile)}
+          sourceName={pendingProtectFile.name}
+          getSourceBytes={async () => pendingProtectFile.data}
+          onClose={() => setPendingProtectFile(null)}
         />
       )}
     </div>
