@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, FileOutput, ImagePlus } from 'lucide-react';
+import { ArrowLeft, FileOutput, FileSpreadsheet, ImagePlus } from 'lucide-react';
 import { UnsavedChangesModal } from '../../components';
 import type { OpenedPdfDocument } from '../home';
 import { ImageToPdfPanel } from './ImageToPdfPanel.tsx';
+import { OfficeConvertPanel } from './OfficeConvertPanel.tsx';
 import { PdfToImagePanel } from './PdfToImagePanel.tsx';
 import type { ConvertDirection } from './types.ts';
 
@@ -67,7 +68,7 @@ export function ConvertView({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-base font-semibold tracking-tight text-text">
-                  Konversi Gambar ↔ PDF
+                  Konversi Dokumen
                 </h1>
                 {isDirty && (
                   <span className="inline-flex shrink-0 items-center rounded-md border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-xs font-medium text-accent">
@@ -78,7 +79,9 @@ export function ConvertView({
               <p className="truncate text-xs text-text-secondary">
                 {direction === 'image-to-pdf'
                   ? 'Gabungkan gambar PNG, JPG, atau WebP menjadi file PDF offline'
-                  : 'Ekspor halaman PDF menjadi gambar PNG atau JPEG satuan maupun batch'}
+                  : direction === 'pdf-to-image'
+                    ? 'Ekspor halaman PDF menjadi gambar PNG atau JPEG satuan maupun batch'
+                    : 'Bridge konversi dua arah PDF ↔ Office (DOCX, XLSX, PPTX) untuk mode desktop'}
               </p>
             </div>
           </div>
@@ -87,7 +90,7 @@ export function ConvertView({
           <div
             role="tablist"
             aria-label="Arah konversi"
-            className="grid shrink-0 grid-cols-2 rounded-lg border border-border bg-base p-1"
+            className="grid shrink-0 grid-cols-3 rounded-lg border border-border bg-base p-1"
           >
             <button
               type="button"
@@ -95,7 +98,7 @@ export function ConvertView({
               aria-selected={direction === 'image-to-pdf'}
               disabled={isBusy}
               onClick={() => handleSwitchDirection('image-to-pdf')}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 text-xs font-medium transition-colors duration-150 ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 ${
                 direction === 'image-to-pdf'
                   ? 'bg-accent text-accent-ink'
                   : 'text-text-secondary hover:text-text'
@@ -111,7 +114,7 @@ export function ConvertView({
               aria-selected={direction === 'pdf-to-image'}
               disabled={isBusy}
               onClick={() => handleSwitchDirection('pdf-to-image')}
-              className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 text-xs font-medium transition-colors duration-150 ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 ${
                 direction === 'pdf-to-image'
                   ? 'bg-accent text-accent-ink'
                   : 'text-text-secondary hover:text-text'
@@ -119,6 +122,22 @@ export function ConvertView({
             >
               <FileOutput className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>PDF ke Gambar</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={direction === 'pdf-office'}
+              disabled={isBusy}
+              onClick={() => handleSwitchDirection('pdf-office')}
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors duration-150 ${
+                direction === 'pdf-office'
+                  ? 'bg-accent text-accent-ink'
+                  : 'text-text-secondary hover:text-text'
+              }`}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>PDF ↔ Office</span>
             </button>
           </div>
         </div>
@@ -132,10 +151,15 @@ export function ConvertView({
             onDirtyChange={setIsDirty}
             onBusyChange={setIsBusy}
           />
-        ) : (
+        ) : direction === 'pdf-to-image' ? (
           <PdfToImagePanel
             onDirtyChange={setIsDirty}
             onBusyChange={setIsBusy}
+          />
+        ) : (
+          <OfficeConvertPanel
+            onSwitchToImageToPdf={() => handleSwitchDirection('image-to-pdf')}
+            onSwitchToPdfToImage={() => handleSwitchDirection('pdf-to-image')}
           />
         )}
       </main>

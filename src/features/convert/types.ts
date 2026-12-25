@@ -1,6 +1,6 @@
 import type { SupportedImageFormat } from '../../services/pdf';
 
-export type ConvertDirection = 'image-to-pdf' | 'pdf-to-image';
+export type ConvertDirection = 'image-to-pdf' | 'pdf-to-image' | 'pdf-office';
 
 export interface ImageQueueItem {
   id: string;

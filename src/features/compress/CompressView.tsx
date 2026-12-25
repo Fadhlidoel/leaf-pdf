@@ -11,10 +11,16 @@ import {
   Info,
   Loader2,
   Minimize2,
+  Monitor,
   RefreshCw,
   X,
 } from 'lucide-react';
 import { Button } from '../../components';
+import {
+  DESKTOP_TOOL_METADATA,
+  getDesktopToolStatus,
+  type DesktopToolStatus,
+} from '../../services/desktopBridge';
 import { fileService, type OpenedFile } from '../../services/file';
 import {
   buildSuggestedCompressedFileName,
@@ -88,6 +94,19 @@ export function CompressView({
   const [savedResult, setSavedResult] = useState<SavedCompressionResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
+  const [gsStatus, setGsStatus] = useState<DesktopToolStatus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getDesktopToolStatus('ghostscript').then((result) => {
+      if (!cancelled) {
+        setGsStatus(result);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const isBusy = isLoadingFile || isCompressing;
 
@@ -644,6 +663,29 @@ export function CompressView({
                   diseleksi; file asli tidak akan ditimpa.
                 </p>
               </div>
+
+              {/* Desktop Bridge Fallback Card (Ghostscript vector-preserving compression) */}
+              <section
+                aria-label="Kompresi lanjutan Ghostscript"
+                className="flex items-start gap-2.5 rounded-lg border border-border bg-surface p-3.5 text-xs text-text-secondary"
+              >
+                <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-text">
+                      Kompresi Lanjutan (Ghostscript)
+                    </span>
+                    <span className="rounded-md border border-border bg-base px-1.5 py-0.5 text-[11px] text-text-secondary">
+                      {gsStatus?.available ? `Aktif · ${gsStatus.version ?? 'Desktop'}` : 'Mode Desktop (Tauri v2)'}
+                    </span>
+                  </div>
+                  <p className="leading-relaxed">
+                    {gsStatus?.available
+                      ? DESKTOP_TOOL_METADATA.ghostscript.purpose
+                      : (gsStatus?.reason ?? DESKTOP_TOOL_METADATA.ghostscript.webFallbackSummary)}
+                  </p>
+                </div>
+              </section>
             </div>
 
             {/* Right Column: Size Comparison + Export */}
