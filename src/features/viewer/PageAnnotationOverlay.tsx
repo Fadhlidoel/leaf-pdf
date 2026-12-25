@@ -10,7 +10,7 @@ import type {
   TextFontFamily,
 } from '../../services/pdf';
 
-export type AnnotationTool = 'select' | 'text' | 'image' | 'highlight' | 'draw';
+export type AnnotationTool = 'select' | 'text' | 'image' | 'highlight' | 'draw' | 'watermark';
 
 export interface AnnotationToolSettings {
   textColor: string;

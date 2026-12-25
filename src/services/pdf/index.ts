@@ -63,6 +63,15 @@ export {
   splitPdfToSinglePages,
 } from './split.ts';
 export { hasPdfSignature, validatePdfFile } from './validate.ts';
+export {
+  computeWatermarkPlacements,
+  createDefaultImageWatermark,
+  createDefaultTextWatermark,
+  drawWatermarkOnPdfPage,
+  isWatermarkRenderable,
+  prepareWatermarkEmbedCache,
+  resolveWatermarkTargetPages,
+} from './watermark.ts';
 export { createStoreZip } from './zip.ts';
 export { PDF_WORKER_SRC } from './worker.ts';
 export type {
@@ -132,6 +141,16 @@ export type {
   SupportedImageFormat,
 } from './convert.ts';
 export type { PdfValidationOutcome } from './validate.ts';
+export type {
+  PdfWatermarkConfig,
+  WatermarkEmbedCache,
+  WatermarkImageAsset,
+  WatermarkKind,
+  WatermarkPageMode,
+  WatermarkPlacement,
+  WatermarkPosition,
+  WatermarkTargetPagesResult,
+} from './watermark.ts';
 export type { ZipEntryInput } from './zip.ts';
 
 /**

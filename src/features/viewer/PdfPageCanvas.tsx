@@ -16,6 +16,7 @@ import {
   type PDFPageProxy,
   type PdfPageDimensions,
   type PdfSearchMatch,
+  type PdfWatermarkConfig,
   type RenderTask,
 } from '../../services/pdf';
 import {
@@ -24,6 +25,7 @@ import {
   type AnnotationToolSettings,
   type StagedImageAsset,
 } from './PageAnnotationOverlay.tsx';
+import { PageWatermarkOverlay } from './PageWatermarkOverlay.tsx';
 
 interface PdfPageCanvasProps {
   pdfDoc: PDFDocumentProxy;
@@ -44,6 +46,7 @@ interface PdfPageCanvasProps {
   stagedImage: StagedImageAsset | null;
   pageAnnotations: PdfAnnotation[];
   selectedAnnotationId: string | null;
+  pageWatermark?: PdfWatermarkConfig | null;
   pageMatches?: PdfSearchMatch[];
   activeMatchId?: string | null;
   onDimensionsResolved: (sourcePageNumber: number, dimensions: PdfPageDimensions) => void;
@@ -92,6 +95,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
   stagedImage,
   pageAnnotations,
   selectedAnnotationId,
+  pageWatermark = null,
   pageMatches,
   activeMatchId = null,
   onDimensionsResolved,
@@ -381,6 +385,15 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
             className={`block bg-white transition-opacity duration-150 ${
               showRenderedCanvas ? 'opacity-100' : 'opacity-0'
             }`}
+          />
+        )}
+
+        {/* Watermark preview overlay (only rendered when user triggers watermark & page is targeted) */}
+        {showRenderedCanvas && pageWatermark && (
+          <PageWatermarkOverlay
+            watermark={pageWatermark}
+            displayWidth={displayWidth}
+            scale={scale}
           />
         )}
 

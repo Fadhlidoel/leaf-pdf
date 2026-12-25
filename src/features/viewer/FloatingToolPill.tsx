@@ -9,6 +9,7 @@ import {
   Redo2,
   RotateCcw,
   RotateCw,
+  Stamp,
   Type,
   Undo2,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ const EDIT_TOOLS: Array<{
   { id: 'image', label: 'Gambar', icon: ImagePlus },
   { id: 'highlight', label: 'Sorot', icon: Highlighter },
   { id: 'draw', label: 'Gambar bebas', icon: PenTool },
+  { id: 'watermark', label: 'Watermark', icon: Stamp },
 ];
 
 export function FloatingToolPill({

@@ -29,6 +29,7 @@ interface WorkspaceFeatureBarProps {
   onSelectFeature: (mode: WorkspaceFeatureMode) => void;
   onOpenCompress: () => void;
   onOpenConvert: () => void;
+  onOpenScan: () => void;
   onOpenMergeSplit: () => void;
   onSearchQueryChange: (value: string) => void;
   onPrevMatch: () => void;
@@ -50,6 +51,7 @@ export function WorkspaceFeatureBar({
   onSelectFeature,
   onOpenCompress,
   onOpenConvert,
+  onOpenScan,
   onOpenMergeSplit,
   onSearchQueryChange,
   onPrevMatch,
@@ -125,18 +127,13 @@ export function WorkspaceFeatureBar({
           <span>Konversi</span>
         </button>
 
-        {/* TODO: implementasi Scan dokumen ke PDF */}
         <button
           type="button"
-          disabled
-          title="Scan dokumen (Segera hadir)"
-          className={`${baseFeatureBtn} text-text-secondary`}
+          onClick={onOpenScan}
+          className={`${baseFeatureBtn} text-text-secondary hover:bg-surface-elevated hover:text-text active:bg-base`}
         >
           <ScanLine className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Scan</span>
-          <span className="hidden rounded-md border border-border bg-base px-1 py-0.5 text-xs text-text-secondary xl:inline">
-            Segera
-          </span>
         </button>
 
         <button

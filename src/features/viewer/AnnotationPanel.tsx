@@ -10,24 +10,32 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '../../components';
-import type { PdfAnnotation, TextAlign, TextFontFamily } from '../../services/pdf';
+import type {
+  PdfAnnotation,
+  PdfWatermarkConfig,
+  TextAlign,
+  TextFontFamily,
+} from '../../services/pdf';
 import type {
   AnnotationTool,
   AnnotationToolSettings,
   StagedImageAsset,
 } from './PageAnnotationOverlay.tsx';
+import { WatermarkSettingsSection } from './WatermarkSettingsSection.tsx';
 import type { WorkspaceFeatureMode } from './WorkspaceFeatureBar.tsx';
 
 interface AnnotationPanelProps {
   isOpen: boolean;
   activeFeature: WorkspaceFeatureMode;
   currentPage: number;
+  totalPages: number;
   activeTool: AnnotationTool;
   toolSettings: AnnotationToolSettings;
   stagedImage: StagedImageAsset | null;
   annotations: PdfAnnotation[];
   currentPageAnnotations: PdfAnnotation[];
   selectedAnnotation: PdfAnnotation | null;
+  watermark: PdfWatermarkConfig | null;
   onClose: () => void;
   onSelectTool: (tool: AnnotationTool) => void;
   onUpdateToolSettings: (patch: Partial<AnnotationToolSettings>) => void;
@@ -36,6 +44,10 @@ interface AnnotationPanelProps {
   onSelectAnnotation: (id: string | null) => void;
   onUpdateAnnotation: (id: string, patch: Partial<PdfAnnotation>) => void;
   onDeleteAnnotation: (id: string) => void;
+  onAddTextWatermark: () => void;
+  onPickWatermarkImage: () => void;
+  onUpdateWatermark: (patch: Partial<PdfWatermarkConfig>) => void;
+  onRemoveWatermark: () => void;
 }
 
 const TEXT_DRAW_COLORS = [
@@ -82,6 +94,8 @@ function getPanelTitle(contextType: AnnotationTool): string {
       return 'Pengaturan Sorot';
     case 'draw':
       return 'Pengaturan Gambar Bebas';
+    case 'watermark':
+      return 'Pengaturan Watermark';
     default:
       return 'Pengaturan';
   }
@@ -104,12 +118,14 @@ export function AnnotationPanel({
   isOpen,
   activeFeature,
   currentPage,
+  totalPages,
   activeTool,
   toolSettings,
   stagedImage,
   annotations,
   currentPageAnnotations,
   selectedAnnotation,
+  watermark,
   onClose,
   onSelectTool,
   onUpdateToolSettings,
@@ -118,6 +134,10 @@ export function AnnotationPanel({
   onSelectAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
+  onAddTextWatermark,
+  onPickWatermarkImage,
+  onUpdateWatermark,
+  onRemoveWatermark,
 }: AnnotationPanelProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -664,6 +684,18 @@ export function AnnotationPanel({
                 />
               </div>
             </section>
+          )}
+
+          {/* WATERMARK TOOL SETTINGS */}
+          {contextType === 'watermark' && (
+            <WatermarkSettingsSection
+              watermark={watermark}
+              totalPages={totalPages}
+              onAddTextWatermark={onAddTextWatermark}
+              onPickWatermarkImage={onPickWatermarkImage}
+              onUpdateWatermark={onUpdateWatermark}
+              onRemoveWatermark={onRemoveWatermark}
+            />
           )}
 
           {selectedAnnotation && (

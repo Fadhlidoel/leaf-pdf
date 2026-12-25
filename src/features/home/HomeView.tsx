@@ -42,6 +42,7 @@ interface HomeViewProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenDocument: (doc: OpenedPdfDocument, mode?: ViewerLaunchMode) => void;
   onOpenCompress: () => void;
+  onOpenScan: () => void;
   onOpenMerge: () => void;
   onOpenSplit: () => void;
   onOpenConvert: (direction?: ConvertDirection) => void;
@@ -90,12 +91,11 @@ const HOME_TOOLS: ToolCardItem[] = [
     available: true,
   },
   {
-    // TODO: implementasi Scan dokumen ke PDF
     id: 'scan',
     label: 'Scan',
-    description: 'Ubah foto dokumen menjadi PDF.',
+    description: 'Import foto atau tangkap kamera untuk dipindai ke PDF.',
     icon: ScanLine,
-    available: false,
+    available: true,
   },
   {
     id: 'merge-split',
@@ -119,6 +119,7 @@ export function HomeView({
   onUpdateSettings,
   onOpenDocument,
   onOpenCompress,
+  onOpenScan,
   onOpenMerge,
   onOpenSplit,
   onOpenConvert,
@@ -359,6 +360,16 @@ export function HomeView({
         },
       },
       {
+        id: 'home-scan-document',
+        label: 'Scan dokumen dari foto atau kamera',
+        group: 'Alat PDF',
+        keywords: ['scan', 'foto', 'kamera', 'camera', 'ocr', 'dokumen', 'pindai'],
+        icon: ScanLine,
+        onSelect: () => {
+          onOpenScan();
+        },
+      },
+      {
         id: 'home-merge-pdf',
         label: 'Gabung beberapa file PDF',
         group: 'Alat PDF',
@@ -399,7 +410,7 @@ export function HomeView({
         },
       },
     ],
-    [handlePickFile, onOpenCompress, onOpenConvert, onOpenMerge, onOpenSplit],
+    [handlePickFile, onOpenCompress, onOpenConvert, onOpenMerge, onOpenScan, onOpenSplit],
   );
 
   function handleDragEnter(event: DragEvent<HTMLDivElement>) {
@@ -480,6 +491,7 @@ export function HomeView({
         onOpenCompress();
         break;
       case 'scan':
+        onOpenScan();
         break;
     }
   }

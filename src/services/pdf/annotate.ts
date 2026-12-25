@@ -6,6 +6,14 @@ import {
   type OrganizePdfResult,
   type OrganizePdfSource,
 } from './organize.ts';
+import {
+  drawWatermarkOnPdfPage,
+  isWatermarkRenderable,
+  prepareWatermarkEmbedCache,
+  resolveWatermarkTargetPages,
+  type PdfWatermarkConfig,
+  type WatermarkEmbedCache,
+} from './watermark.ts';
 
 export interface NormalizedPoint {
   /** Horizontal fraction from visual left edge (0..1) */
@@ -202,6 +210,7 @@ export async function exportAnnotatedPdf(
   pages: OrganizedPageSpec[],
   annotations: PdfAnnotation[],
   onProgress?: (percent: number, label: string) => void,
+  watermark?: PdfWatermarkConfig | null,
 ): Promise<OrganizePdfResult> {
   if (pages.length === 0) {
     throw new Error('Dokumen harus memiliki minimal 1 halaman untuk disimpan.');
@@ -265,6 +274,25 @@ export async function exportAnnotatedPdf(
     return embedded;
   }
 
+  const activeWatermark = isWatermarkRenderable(watermark) ? watermark : null;
+  let watermarkTargetSet: Set<number> | null = null;
+  let watermarkEmbedCache: WatermarkEmbedCache | null = null;
+
+  if (activeWatermark) {
+    const resolvedTargets = resolveWatermarkTargetPages(
+      activeWatermark.pageMode,
+      activeWatermark.pageRange,
+      copiedPages.length,
+    );
+    if (!resolvedTargets.ok) {
+      throw new Error(`Rentang halaman watermark tidak valid: ${resolvedTargets.message}`);
+    }
+    watermarkTargetSet = new Set(resolvedTargets.pages);
+    if (watermarkTargetSet.size > 0) {
+      watermarkEmbedCache = await prepareWatermarkEmbedCache(outputDoc, activeWatermark);
+    }
+  }
+
   for (let i = 0; i < copiedPages.length; i += 1) {
     const copiedPage = copiedPages[i];
     const spec = pages[i];
@@ -279,6 +307,15 @@ export async function exportAnnotatedPdf(
 
     const pageProgress = 30 + Math.round(((i + 1) / copiedPages.length) * 45);
     onProgress?.(pageProgress, `Memproses halaman ${i + 1} dari ${copiedPages.length}...`);
+
+    if (
+      activeWatermark &&
+      watermarkEmbedCache &&
+      watermarkTargetSet &&
+      watermarkTargetSet.has(i + 1)
+    ) {
+      drawWatermarkOnPdfPage(copiedPage, activeWatermark, watermarkEmbedCache, totalRotation);
+    }
 
     const pageAnns = annotationsByPage.get(spec.id);
     if (!pageAnns || pageAnns.length === 0) continue;

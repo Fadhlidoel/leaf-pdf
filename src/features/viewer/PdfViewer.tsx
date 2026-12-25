@@ -27,6 +27,7 @@ import {
   RotateCw,
   Search,
   SlidersHorizontal,
+  Stamp,
   Trash2,
   Undo2,
   X,
@@ -42,11 +43,15 @@ import { formatFileSize, type OpenedPdfDocument } from '../home';
 import { fileService } from '../../services/file';
 import {
   buildOrganizedPdfFileName,
+  createDefaultImageWatermark,
+  createDefaultTextWatermark,
   createInitialPageOrder,
   exportAnnotatedPdf,
   getPdfDocumentPageMetrics,
+  isWatermarkRenderable,
   normalizeRotation,
   openPdfDocument,
+  resolveWatermarkTargetPages,
   runPdfExportPipeline,
   searchPdfDocument,
   type ExportProgress,
@@ -58,6 +63,8 @@ import {
   type PdfPageDimensions,
   type PdfPageTextCache,
   type PdfSearchMatch,
+  type PdfWatermarkConfig,
+  type WatermarkImageAsset,
 } from '../../services/pdf';
 import { AnnotationPanel } from './AnnotationPanel.tsx';
 import { FloatingToolPill } from './FloatingToolPill.tsx';
@@ -86,6 +93,7 @@ interface PdfViewerProps {
   onOpenAnother: () => void;
   onOpenCompress?: () => void;
   onOpenConvert?: () => void;
+  onOpenScan?: () => void;
   onOpenMergeSplit?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
   onDocumentSaved?: (doc: OpenedPdfDocument) => void;
@@ -107,6 +115,7 @@ type ViewerLoadState =
 interface EditorSnapshot {
   pages: OrganizedPageSpec[];
   annotations: PdfAnnotation[];
+  watermark: PdfWatermarkConfig | null;
 }
 
 interface EditorHistory {
@@ -153,9 +162,34 @@ function loadImageDimensions(url: string): Promise<{ width: number; height: numb
   });
 }
 
+function areWatermarksEqual(
+  a: PdfWatermarkConfig | null,
+  b: PdfWatermarkConfig | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.kind === b.kind &&
+    a.text === b.text &&
+    a.fontFamily === b.fontFamily &&
+    a.color === b.color &&
+    a.fontSize === b.fontSize &&
+    a.image === b.image &&
+    a.imageScale === b.imageScale &&
+    a.opacity === b.opacity &&
+    a.rotation === b.rotation &&
+    a.position === b.position &&
+    a.pageMode === b.pageMode &&
+    a.pageRange === b.pageRange
+  );
+}
+
 function areEditorSnapshotsEqual(a: EditorSnapshot, b: EditorSnapshot): boolean {
   if (a === b) return true;
   if (a.pages.length !== b.pages.length || a.annotations.length !== b.annotations.length) {
+    return false;
+  }
+  if (!areWatermarksEqual(a.watermark, b.watermark)) {
     return false;
   }
   for (let i = 0; i < a.pages.length; i += 1) {
@@ -179,6 +213,7 @@ function buildEditChangeSummary(
   pages: OrganizedPageSpec[],
   originalPageCount: number,
   annotations: PdfAnnotation[],
+  watermark: PdfWatermarkConfig | null,
 ): string {
   const parts: string[] = [];
   const deletedCount = Math.max(0, originalPageCount - pages.length);
@@ -196,6 +231,9 @@ function buildEditChangeSummary(
   }
   if (annotations.length > 0) {
     parts.push(`${annotations.length} anotasi`);
+  }
+  if (isWatermarkRenderable(watermark)) {
+    parts.push(watermark.kind === 'text' ? 'watermark teks' : 'watermark gambar');
   }
   return parts.length > 0 ? parts.join(', ') : 'Tidak ada perubahan baru';
 }
@@ -247,6 +285,7 @@ export function PdfViewer({
   onOpenAnother,
   onOpenCompress,
   onOpenConvert,
+  onOpenScan,
   onOpenMergeSplit,
   onDirtyChange,
   onDocumentSaved,
@@ -268,7 +307,7 @@ export function PdfViewer({
   const [pageDimensions, setPageDimensions] = useState<Record<number, PdfPageDimensions>>({});
   const [editorHistory, setEditorHistory] = useState<EditorHistory>({
     past: [],
-    present: { pages: [], annotations: [] },
+    present: { pages: [], annotations: [], watermark: null },
     future: [],
   });
   const [renderWindowIds, setRenderWindowIds] = useState<Set<string>>(() => new Set());
@@ -323,6 +362,7 @@ export function PdfViewer({
 
   const organizedPages = editorHistory.present.pages;
   const annotations = editorHistory.present.annotations;
+  const watermark = editorHistory.present.watermark;
   const canUndo = editorHistory.past.length > 0;
   const canRedo = editorHistory.future.length > 0;
   const isDirty =
@@ -390,7 +430,11 @@ export function PdfViewer({
         }
 
         const initialPages = createInitialPageOrder(openedSession.doc.numPages);
-        const initialSnapshot: EditorSnapshot = { pages: initialPages, annotations: [] };
+        const initialSnapshot: EditorSnapshot = {
+          pages: initialPages,
+          annotations: [],
+          watermark: null,
+        };
         setPageDimensions(metrics.pageDimensions);
         setEditorHistory({
           past: [],
@@ -621,6 +665,7 @@ export function PdfViewer({
         const idx = snap.pages.findIndex((spec) => spec.id === pageId);
         if (idx >= 0) deletedDisplayNum = idx + 1;
         return {
+          ...snap,
           pages: snap.pages.filter((spec) => spec.id !== pageId),
           annotations: snap.annotations.filter((ann) => ann.pageId !== pageId),
         };
@@ -806,6 +851,80 @@ export function PdfViewer({
     }
   }, []);
 
+  const handleAddTextWatermark = useCallback(() => {
+    commitEditorMutation((snap) => ({
+      ...snap,
+      watermark: createDefaultTextWatermark(),
+    }));
+  }, [commitEditorMutation]);
+
+  const handlePickWatermarkImage = useCallback(async () => {
+    try {
+      const files = await fileService.openFiles({
+        multiple: false,
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+      });
+      const file = files[0];
+      if (!file) return;
+
+      const mimeType = detectImageMime(file.name, file.type);
+      if (!mimeType) {
+        setSaveErrorMessage('Format gambar watermark tidak didukung. Pilih file PNG atau JPG.');
+        return;
+      }
+
+      const blobBytes = new Uint8Array(file.data.byteLength);
+      blobBytes.set(file.data);
+      const previewUrl = URL.createObjectURL(new Blob([blobBytes], { type: mimeType }));
+      createdObjectUrlsRef.current.push(previewUrl);
+
+      const dims = await loadImageDimensions(previewUrl);
+      const asset: WatermarkImageAsset = {
+        fileName: file.name,
+        mimeType,
+        data: file.data,
+        previewUrl,
+        naturalWidth: dims.width,
+        naturalHeight: dims.height,
+      };
+
+      commitEditorMutation((snap) => ({
+        ...snap,
+        watermark: snap.watermark
+          ? { ...snap.watermark, kind: 'image', image: asset }
+          : createDefaultImageWatermark(asset),
+      }));
+      setSaveErrorMessage(null);
+    } catch {
+      setSaveErrorMessage('Gagal memuat gambar watermark. Pastikan file PNG/JPG valid.');
+    }
+  }, [commitEditorMutation]);
+
+  const handleUpdateWatermark = useCallback((patch: Partial<PdfWatermarkConfig>) => {
+    setSaveSuccessMessage(null);
+    setSaveErrorMessage(null);
+    setEditorHistory((prev) => {
+      if (!prev.present.watermark) return prev;
+      return {
+        ...prev,
+        present: {
+          ...prev.present,
+          watermark: { ...prev.present.watermark, ...patch },
+        },
+      };
+    });
+  }, []);
+
+  const handleRemoveWatermark = useCallback(() => {
+    commitEditorMutation((snap) => {
+      if (!snap.watermark) return snap;
+      return {
+        ...snap,
+        watermark: null,
+      };
+    });
+  }, [commitEditorMutation]);
+
   const handleUndo = useCallback(() => {
     setSaveSuccessMessage(null);
     setSaveErrorMessage(null);
@@ -934,6 +1053,7 @@ export function PdfViewer({
               snapshotBeingSaved.pages,
               snapshotBeingSaved.annotations,
               reportProgress,
+              snapshotBeingSaved.watermark,
             );
             return result.data;
           },
@@ -1009,6 +1129,16 @@ export function PdfViewer({
     if (!selectedAnnotationId) return null;
     return annotations.find((ann) => ann.id === selectedAnnotationId) ?? null;
   }, [annotations, selectedAnnotationId]);
+
+  const watermarkTargetPageSet = useMemo(() => {
+    if (!isWatermarkRenderable(watermark) || organizedPages.length === 0) return null;
+    const resolved = resolveWatermarkTargetPages(
+      watermark.pageMode,
+      watermark.pageRange,
+      organizedPages.length,
+    );
+    return resolved.ok ? new Set(resolved.pages) : null;
+  }, [organizedPages.length, watermark]);
 
   const handleInsertStagedImageOnCurrentPage = useCallback(() => {
     if (!stagedImage || !activePageSpec) return;
@@ -1394,6 +1524,21 @@ export function PdfViewer({
   const commands = useMemo<CommandItem[]>(() => {
     return [
       {
+        id: 'open-watermark',
+        label: watermark ? 'Atur watermark dokumen' : 'Tambah watermark dokumen',
+        group: 'Edit',
+        keywords: ['watermark', 'cap', 'stempel', 'teks', 'gambar'],
+        icon: Stamp,
+        disabled: !canUseDocumentTools,
+        onSelect: () => {
+          setActiveFeature('edit');
+          setIsOrganizeMode(false);
+          setActiveTool('watermark');
+          setSelectedAnnotationId(null);
+          setIsAnnotationPanelOpen(true);
+        },
+      },
+      {
         id: 'toggle-organize',
         label: isOrganizeMode ? 'Kembali ke mode baca' : 'Buka grid atur halaman',
         group: 'Halaman',
@@ -1588,6 +1733,7 @@ export function PdfViewer({
     organizedPages.length,
     scale,
     totalPages,
+    watermark,
   ]);
 
   return (
@@ -1608,6 +1754,7 @@ export function PdfViewer({
         onSelectFeature={handleSelectFeature}
         onOpenCompress={() => onOpenCompress?.()}
         onOpenConvert={() => onOpenConvert?.()}
+        onOpenScan={() => onOpenScan?.()}
         onOpenMergeSplit={() => onOpenMergeSplit?.()}
         onSearchQueryChange={handleSearchQueryChange}
         onPrevMatch={handlePrevMatch}
@@ -1855,6 +2002,9 @@ export function PdfViewer({
                     stagedImage={stagedImage}
                     pageAnnotations={annotationsByPageId.get(spec.id) ?? []}
                     selectedAnnotationId={selectedAnnotationId}
+                    pageWatermark={
+                      watermarkTargetPageSet?.has(index + 1) ? watermark : null
+                    }
                     pageMatches={matchesBySourcePage.get(spec.sourcePageNumber)}
                     activeMatchId={activeMatchId}
                     onDimensionsResolved={handleDimensionsResolved}
@@ -1902,12 +2052,14 @@ export function PdfViewer({
             isOpen={isAnnotationPanelOpen}
             activeFeature={activeFeature}
             currentPage={clampedCurrentPage}
+            totalPages={totalPages}
             activeTool={activeTool}
             toolSettings={toolSettings}
             stagedImage={stagedImage}
             annotations={annotations}
             currentPageAnnotations={currentPageAnnotations}
             selectedAnnotation={selectedAnnotation}
+            watermark={watermark}
             onClose={() => setIsAnnotationPanelOpen(false)}
             onSelectTool={handleSelectTool}
             onUpdateToolSettings={handleUpdateToolSettings}
@@ -1916,6 +2068,10 @@ export function PdfViewer({
             onSelectAnnotation={setSelectedAnnotationId}
             onUpdateAnnotation={handleUpdateAnnotation}
             onDeleteAnnotation={handleDeleteAnnotation}
+            onAddTextWatermark={handleAddTextWatermark}
+            onPickWatermarkImage={() => void handlePickWatermarkImage()}
+            onUpdateWatermark={handleUpdateWatermark}
+            onRemoveWatermark={handleRemoveWatermark}
           />
         )}
       </div>
@@ -1936,7 +2092,7 @@ export function PdfViewer({
           pageCount={organizedPages.length}
           changeSummary={
             loadState.status === 'ready'
-              ? buildEditChangeSummary(organizedPages, loadState.numPages, annotations)
+              ? buildEditChangeSummary(organizedPages, loadState.numPages, annotations, watermark)
               : undefined
           }
           confirmLabel={pendingNavigation ? 'Simpan & Keluar' : 'Simpan PDF Baru'}
@@ -1962,7 +2118,7 @@ export function PdfViewer({
         }
         summary={
           loadState.status === 'ready'
-            ? buildEditChangeSummary(organizedPages, loadState.numPages, annotations)
+            ? buildEditChangeSummary(organizedPages, loadState.numPages, annotations, watermark)
             : undefined
         }
         canSave={organizedPages.length > 0}

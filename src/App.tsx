@@ -7,6 +7,7 @@ import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './featu
 import { CompressView } from './features/compress';
 import { ConvertView, type ConvertDirection } from './features/convert';
 import { MergeView } from './features/merge';
+import { ScanView } from './features/scan';
 import { SplitView } from './features/split';
 import {
   PdfViewer,
@@ -26,6 +27,7 @@ type ActiveRoute =
   | { type: 'home' }
   | { type: 'workspace' }
   | { type: 'compress'; initialDocument?: OpenedPdfDocument | null }
+  | { type: 'scan' }
   | { type: 'merge' }
   | { type: 'split' }
   | { type: 'convert'; direction: ConvertDirection };
@@ -233,6 +235,7 @@ function App() {
                     setRoute({ type: 'compress', initialDocument: tab.document })
                   }
                   onOpenConvert={() => setRoute({ type: 'convert', direction: 'image-to-pdf' })}
+                  onOpenScan={() => setRoute({ type: 'scan' })}
                   onOpenMergeSplit={() => setRoute({ type: 'merge' })}
                   onDirtyChange={(dirty) => handleTabDirtyChange(tab.id, dirty)}
                   onDocumentSaved={persistRecentDocument}
@@ -252,6 +255,16 @@ function App() {
             setRoute(tabs.length > 0 ? { type: 'workspace' } : { type: 'home' })
           }
           onOpenCompressedDocument={(doc) => openDocumentInTab(doc, 'view')}
+          onDocumentSaved={persistRecentDocument}
+        />
+      )}
+
+      {route.type === 'scan' && (
+        <ScanView
+          onBack={() =>
+            setRoute(tabs.length > 0 ? { type: 'workspace' } : { type: 'home' })
+          }
+          onOpenScannedDocument={(doc) => openDocumentInTab(doc, 'view')}
           onDocumentSaved={persistRecentDocument}
         />
       )}
@@ -296,6 +309,7 @@ function App() {
           onUpdateSettings={handleUpdateSettings}
           onOpenDocument={openDocumentInTab}
           onOpenCompress={() => setRoute({ type: 'compress' })}
+          onOpenScan={() => setRoute({ type: 'scan' })}
           onOpenMerge={() => setRoute({ type: 'merge' })}
           onOpenSplit={() => setRoute({ type: 'split' })}
           onOpenConvert={(direction = 'image-to-pdf') =>
