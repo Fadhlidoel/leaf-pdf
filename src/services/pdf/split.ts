@@ -259,3 +259,147 @@ export async function splitPdfToSinglePages(
 
   return outputs;
 }
+
+export interface SplitGroupSpec {
+  fileName: string;
+  pages: number[];
+}
+
+export interface SplitGroupResult {
+  fileName: string;
+  pages: number[];
+  data: Uint8Array;
+}
+
+export type SplitRangeGroupsResult =
+  | { ok: true; groups: number[][] }
+  | { ok: false; message: string };
+
+/**
+ * Parses comma-separated page ranges (e.g. "1-3, 4-6, 7-8") into distinct output groups.
+ * Each comma-separated segment produces its own output PDF part.
+ */
+export function parseSplitRangeGroups(input: string, totalPages: number): SplitRangeGroupsResult {
+  if (!Number.isInteger(totalPages) || totalPages <= 0) {
+    return { ok: false, message: 'Dokumen tidak memiliki halaman yang valid.' };
+  }
+
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      message: 'Masukkan rentang halaman dipisah koma (contoh: 1-3, 4-6, 7-10).',
+    };
+  }
+
+  const segments = trimmed.split(',');
+  const groups: number[][] = [];
+
+  for (const rawSeg of segments) {
+    const seg = rawSeg.trim();
+    if (!seg) {
+      return {
+        ok: false,
+        message: 'Terdapat koma kosong pada rentang halaman.',
+      };
+    }
+
+    if (seg.includes('-')) {
+      const parts = seg.split('-').map((p) => p.trim());
+      if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) {
+        return {
+          ok: false,
+          message: `Rentang "${seg}" tidak valid. Gunakan format seperti 1-3.`,
+        };
+      }
+      const start = Number.parseInt(parts[0], 10);
+      const end = Number.parseInt(parts[1], 10);
+      if (start < 1 || end < 1 || start > totalPages || end > totalPages) {
+        return {
+          ok: false,
+          message: `Rentang "${seg}" di luar batas halaman (1-${totalPages}).`,
+        };
+      }
+      if (start > end) {
+        return {
+          ok: false,
+          message: `Rentang "${seg}" tidak valid (halaman awal > halaman akhir).`,
+        };
+      }
+      const group: number[] = [];
+      for (let p = start; p <= end; p += 1) {
+        group.push(p);
+      }
+      groups.push(group);
+    } else {
+      if (!/^\d+$/.test(seg)) {
+        return {
+          ok: false,
+          message: `Nilai "${seg}" bukan nomor halaman yang valid.`,
+        };
+      }
+      const page = Number.parseInt(seg, 10);
+      if (page < 1 || page > totalPages) {
+        return {
+          ok: false,
+          message: `Halaman ${page} di luar batas dokumen (1-${totalPages}).`,
+        };
+      }
+      groups.push([page]);
+    }
+  }
+
+  if (groups.length === 0) {
+    return { ok: false, message: 'Masukkan minimal satu grup halaman.' };
+  }
+
+  return { ok: true, groups };
+}
+
+/**
+ * Splits a source PDF into multiple output PDFs according to explicit page groups.
+ * Loads the source PDF once for speed and memory efficiency.
+ */
+export async function splitPdfByGroups(
+  source: SplitPdfSource,
+  groups: SplitGroupSpec[],
+): Promise<SplitGroupResult[]> {
+  if (groups.length === 0) {
+    throw new Error('Tidak ada bagian halaman untuk dipisahkan.');
+  }
+
+  const sourceDoc = await loadSourcePdf(source);
+  const totalPages = sourceDoc.getPageCount();
+  const results: SplitGroupResult[] = [];
+
+  for (const group of groups) {
+    if (group.pages.length === 0) continue;
+    for (const pageNum of group.pages) {
+      if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > totalPages) {
+        throw new Error(`Halaman ${pageNum} di luar batas dokumen (1-${totalPages}).`);
+      }
+    }
+
+    const outDoc = await PDFDocument.create();
+    outDoc.setProducer('Leaf PDF');
+    outDoc.setCreator('Leaf PDF');
+    outDoc.setCreationDate(new Date());
+
+    const copied = await outDoc.copyPages(
+      sourceDoc,
+      group.pages.map((p) => p - 1),
+    );
+    for (const page of copied) {
+      outDoc.addPage(page);
+    }
+
+    const data = await outDoc.save();
+    results.push({
+      fileName: normalizePdfFileName(group.fileName),
+      pages: group.pages.slice(),
+      data,
+    });
+  }
+
+  return results;
+}

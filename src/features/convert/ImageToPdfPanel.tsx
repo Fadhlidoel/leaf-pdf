@@ -21,7 +21,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { Button, RadioOptionCard, useToast } from '../../components';
+import { Button, RadioOptionCard, ToolAppHeader, useToast } from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
 import {
   buildSuggestedImagePdfFileName,
@@ -448,10 +448,12 @@ export function ImageToPdfPanel({
   const canConvert = items.length > 0 && !isBusy;
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-base text-text lg:flex-row">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base text-text">
+      <ToolAppHeader />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
       {/* Left/Main Stage (~70%) */}
       <div
-        className="relative flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 sm:px-7"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 sm:px-7"
         onDragEnter={handleExternalDragEnter}
         onDragOver={handleExternalDragOver}
         onDragLeave={handleExternalDragLeave}
@@ -727,13 +729,13 @@ export function ImageToPdfPanel({
       </div>
 
       {/* Right Settings Inspector (320px matching BatchQueueWorkspace) */}
-      <aside className="flex w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
-        <div className="flex items-center gap-2 border-b border-border px-5 py-4">
+      <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-4">
           <SlidersHorizontal className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <h2 className="text-[14px] font-semibold text-text">Image to PDF Settings</h2>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           {/* Page Size Radio Cards */}
           <div className="space-y-2.5" role="radiogroup" aria-label="Page size">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
@@ -861,7 +863,7 @@ export function ImageToPdfPanel({
         </div>
 
         {/* Sticky Inspector Footer */}
-        <div className="space-y-2 border-t border-border p-4">
+        <div className="shrink-0 space-y-2 border-t border-border p-4">
           <Button
             variant="primary"
             size="lg"
@@ -895,6 +897,7 @@ export function ImageToPdfPanel({
           )}
         </div>
       </aside>
+      </div>
     </div>
   );
 }

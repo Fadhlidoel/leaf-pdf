@@ -7,7 +7,7 @@ import {
   Monitor,
   SlidersHorizontal,
 } from 'lucide-react';
-import { Button } from '../../components';
+import { Button, ToolAppHeader } from '../../components';
 import {
   DESKTOP_TOOL_METADATA,
   getDesktopToolStatus,
@@ -61,9 +61,11 @@ export function OfficeConvertPanel({
   const isAvailable = status?.available ?? false;
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-base text-text lg:flex-row">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base text-text">
+      <ToolAppHeader />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
       {/* Left/Main Stage (~70%) */}
-      <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 sm:px-7">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 sm:px-7">
         <div>
           <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
             Convert PDF
@@ -151,13 +153,13 @@ export function OfficeConvertPanel({
       </div>
 
       {/* Right Settings Inspector (320px matching BatchQueueWorkspace) */}
-      <aside className="flex w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
-        <div className="flex items-center gap-2 border-b border-border px-5 py-4">
+      <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-4">
           <SlidersHorizontal className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <h2 className="text-[14px] font-semibold text-text">Office Bridge Status</h2>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
               Engine Diagnostics
@@ -197,7 +199,7 @@ export function OfficeConvertPanel({
           </div>
         </div>
 
-        <div className="space-y-2 border-t border-border p-4">
+        <div className="shrink-0 space-y-2 border-t border-border p-4">
           <Button
             variant="primary"
             size="lg"
@@ -218,6 +220,7 @@ export function OfficeConvertPanel({
           </Button>
         </div>
       </aside>
+      </div>
     </div>
   );
 }

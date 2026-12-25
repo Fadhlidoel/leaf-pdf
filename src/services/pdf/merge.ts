@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
+import { degrees, PDFDocument } from 'pdf-lib';
 
 export interface MergePdfSource {
   name: string;
@@ -83,5 +83,88 @@ export async function mergePdfDocuments(sources: MergePdfSource[]): Promise<Merg
     totalPages: mergedDoc.getPageCount(),
     fileCount: sources.length,
     suggestedFileName: buildSuggestedMergeFileName(sources),
+  };
+}
+
+export interface MergePageSpec {
+  sourceId: string;
+  /** 1-based page number inside the source PDF */
+  pageNumber: number;
+  /** Clockwise rotation delta in degrees */
+  rotationDelta: 0 | 90 | 180 | 270;
+}
+
+/**
+ * Builds a single PDF from an arbitrary cross-file sequence of pages with per-page rotation.
+ * Loads each referenced source PDF once and preserves original page content and dimensions.
+ */
+export async function mergePdfPageSpecs(
+  sourcesById: Map<string, MergePdfSource>,
+  pages: MergePageSpec[],
+  outputFileName?: string,
+): Promise<MergePdfResult> {
+  if (pages.length === 0) {
+    throw new Error('Tambahkan minimal 1 halaman PDF untuk digabungkan.');
+  }
+
+  const mergedDoc = await PDFDocument.create();
+  mergedDoc.setProducer('Leaf PDF');
+  mergedDoc.setCreator('Leaf PDF');
+  mergedDoc.setCreationDate(new Date());
+
+  const loadedDocs = new Map<string, PDFDocument>();
+  const usedSourceIds = new Set<string>();
+
+  for (const spec of pages) {
+    const source = sourcesById.get(spec.sourceId);
+    if (!source) {
+      throw new Error('File sumber PDF tidak ditemukan.');
+    }
+    usedSourceIds.add(spec.sourceId);
+
+    let srcDoc = loadedDocs.get(spec.sourceId);
+    if (!srcDoc) {
+      try {
+        srcDoc = await PDFDocument.load(source.data, { ignoreEncryption: false });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.toLowerCase() : '';
+        if (detail.includes('encrypt')) {
+          throw new Error(
+            `Dokumen "${source.name}" dilindungi kata sandi dan tidak dapat digabungkan.`,
+            { cause: error },
+          );
+        }
+        throw new Error(
+          `Dokumen "${source.name}" tidak dapat dibaca. File mungkin rusak atau bukan PDF yang valid.`,
+          { cause: error },
+        );
+      }
+      loadedDocs.set(spec.sourceId, srcDoc);
+    }
+
+    const pageIndex = spec.pageNumber - 1;
+    if (pageIndex < 0 || pageIndex >= srcDoc.getPageCount()) {
+      throw new Error(`Halaman ${spec.pageNumber} tidak valid pada "${source.name}".`);
+    }
+
+    const [copied] = await mergedDoc.copyPages(srcDoc, [pageIndex]);
+    if (spec.rotationDelta !== 0) {
+      const currentAngle = copied.getRotation().angle;
+      copied.setRotation(degrees((currentAngle + spec.rotationDelta) % 360));
+    }
+    mergedDoc.addPage(copied);
+  }
+
+  const data = await mergedDoc.save();
+  const firstSource = sourcesById.get(pages[0].sourceId);
+  const fallbackName = firstSource
+    ? buildSuggestedMergeFileName([firstSource])
+    : 'gabungan-dokumen.pdf';
+
+  return {
+    data,
+    totalPages: mergedDoc.getPageCount(),
+    fileCount: usedSourceIds.size,
+    suggestedFileName: normalizePdfFileName(outputFileName || fallbackName, fallbackName),
   };
 }

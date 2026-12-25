@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '../Button.tsx';
+import { ToolAppHeader } from '../shell/ToolAppHeader.tsx';
 import { formatFileSize } from '../../features/home/types.ts';
 import type { OpenedFile } from '../../services/file';
 import { getSaveTerminology } from '../../utils/platform.ts';
@@ -207,10 +208,12 @@ export function BatchQueueWorkspace<TMeta = unknown>({
   }
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-base text-text lg:flex-row">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base text-text">
+      <ToolAppHeader />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
       {/* Left/Main Stage (~70%) */}
       <div
-        className="relative flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 sm:px-7"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-6 sm:px-7"
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -593,13 +596,13 @@ export function BatchQueueWorkspace<TMeta = unknown>({
       </div>
 
       {/* Right Settings Inspector (320px per DESIGN.md & reference/03-compress.jpeg) */}
-      <aside className="flex w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
-        <div className="flex items-center gap-2 border-b border-border px-5 py-4">
+      <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-4">
           <SlidersHorizontal className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <h2 className="text-[14px] font-semibold text-text">{settingsTitle}</h2>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           {settingsContent}
 
           {/* In-Place Summary Card matching reference/03-compress.jpeg */}
@@ -633,7 +636,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
         </div>
 
         {/* Sticky Inspector Footer */}
-        <div className="border-t border-border p-4">
+        <div className="shrink-0 border-t border-border p-4">
           {isProcessing ? (
             <div className="flex items-center gap-2">
               <Button
@@ -707,6 +710,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
           )}
         </div>
       </aside>
+      </div>
     </div>
   );
 }

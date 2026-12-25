@@ -46,6 +46,7 @@ export { inspectPdfBytes, isPdfPasswordError } from './inspect.ts';
 export {
   buildSuggestedMergeFileName,
   mergePdfDocuments,
+  mergePdfPageSpecs,
   normalizePdfFileName,
 } from './merge.ts';
 export {
@@ -69,6 +70,8 @@ export {
   extractPdfPages,
   formatPageNumbersAsRange,
   parsePageRangeInput,
+  parseSplitRangeGroups,
+  splitPdfByGroups,
   splitPdfToSinglePages,
 } from './split.ts';
 export { hasPdfSignature, validatePdfFile } from './validate.ts';
@@ -123,7 +126,7 @@ export type {
   RunPdfExportResult,
 } from './exportPipeline.ts';
 export type { PdfDocumentInfo, PdfSmokeResult } from './types.ts';
-export type { MergePdfResult, MergePdfSource } from './merge.ts';
+export type { MergePageSpec, MergePdfResult, MergePdfSource } from './merge.ts';
 export type {
   OrganizedPageSpec,
   OrganizePdfResult,
@@ -134,7 +137,10 @@ export type {
   ExtractPdfResult,
   PageRangeParseResult,
   SinglePageSplitFile,
+  SplitGroupResult,
+  SplitGroupSpec,
   SplitPdfSource,
+  SplitRangeGroupsResult,
 } from './split.ts';
 export type {
   CompressionEstimate,

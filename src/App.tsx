@@ -18,10 +18,9 @@ import { loadAppSettings, saveAppSettings, type AppSettings } from './services/s
 import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './features/home';
 import { CompressView } from './features/compress';
 import { ConvertView, type ConvertDirection } from './features/convert';
-import { MergeView } from './features/merge';
+import { MergeSplitTabView } from './features/mergeSplit';
 import { OcrTabView } from './features/ocr';
 import { ScanView } from './features/scan';
-import { SplitView } from './features/split';
 import { PdfViewer, type PdfViewerHandle } from './features/viewer';
 
 type UnifiedTab =
@@ -491,7 +490,7 @@ function LeafPdfShell() {
               <div
                 key={tab.id}
                 className={
-                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'hidden'
+                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
                 <CompressView
@@ -510,7 +509,7 @@ function LeafPdfShell() {
               <div
                 key={tab.id}
                 className={
-                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'hidden'
+                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
                 <ConvertView
@@ -545,24 +544,16 @@ function LeafPdfShell() {
               <div
                 key={tab.id}
                 className={
-                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'hidden'
+                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                {tab.mode === 'merge' ? (
-                  <MergeView
-                    onBack={() => setActiveTabId('home')}
-                    onSwitchToSplit={() => handleMergeSplitModeChange(tab.id, 'split')}
-                    onOpenMergedDocument={(doc) => openDocumentInTab(doc, 'view')}
-                    onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
-                  />
-                ) : (
-                  <SplitView
-                    onBack={() => setActiveTabId('home')}
-                    onSwitchToMerge={() => handleMergeSplitModeChange(tab.id, 'merge')}
-                    onOpenExtractedDocument={(doc) => openDocumentInTab(doc, 'view')}
-                    onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
-                  />
-                )}
+                <MergeSplitTabView
+                  mode={tab.mode}
+                  onModeChange={(nextMode) => handleMergeSplitModeChange(tab.id, nextMode)}
+                  onOpenDocument={(doc) => openDocumentInTab(doc, 'view')}
+                  onDocumentSaved={persistRecentDocument}
+                  onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
+                />
               </div>
             );
           }
@@ -572,7 +563,7 @@ function LeafPdfShell() {
               <div
                 key={tab.id}
                 className={
-                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-y-auto' : 'hidden'
+                  isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
                 <ScanView

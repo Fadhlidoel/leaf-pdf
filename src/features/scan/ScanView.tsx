@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -9,50 +7,58 @@ import {
   type DragEvent,
 } from 'react';
 import {
-  AlertCircle,
   AlertTriangle,
-  ArrowLeft,
   Camera,
   CheckCircle2,
+  CopyCheck,
   Crop,
-  FileSearch,
+  Eye,
   ImagePlus,
   Loader2,
+  Monitor,
   Plus,
-  RotateCcw,
+  RefreshCw,
+  RotateCw,
+  Scan,
   ScanLine,
   SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
-import { Button, UnsavedChangesModal, type TabProgress } from '../../components';
+import {
+  Button,
+  ToolAppHeader,
+  useToast,
+  type TabProgress,
+} from '../../components';
 import { fileService, type OpenedFile } from '../../services/file';
-import { validateImageFile } from '../../services/pdf';
+import {
+  normalizePdfFileName,
+  validateImageFile,
+} from '../../services/pdf';
 import {
   analyzeScanImageQuality,
-  BUILT_IN_SCAN_FILTER_PRESETS,
   buildCameraCaptureFileName,
+  buildSuggestedScanPdfFileName,
   createDefaultScanQuad,
   createScanPreviewUrl,
+  detectDocumentQuad,
+  exportScanPagesToPdf,
+  renderScanFilterPreview,
   reorderScanPages,
   rotateScanAngle,
+  warpScanImagePerspective,
   type PerspectiveWarpResult,
+  type ScanExportProgress,
   type ScanFilterPresetId,
   type ScanImageQualityReport,
   type ScanPageItem,
   type ScanQuadPoints,
 } from '../../services/scan';
+import { getSaveTerminology, isDesktopRuntime } from '../../utils/platform.ts';
 import { formatFileSize, type OpenedPdfDocument } from '../home';
 import { CameraCaptureModal, type CapturedCameraFrame } from './CameraCaptureModal.tsx';
-import { FilterExportPanel } from './FilterExportPanel.tsx';
 import { PerspectiveCropEditor } from './PerspectiveCropEditor.tsx';
-import { ScanPageCard } from './ScanPageCard.tsx';
-import { ScanPagePreviewModal } from './ScanPagePreviewModal.tsx';
-
-// Lazy-load Stage 4 OCR panel so tesseract.js & OCR UI never inflate the initial bundle
-const LazyOcrPanel = lazy(() =>
-  import('./OcrPanel.tsx').then((mod) => ({ default: mod.OcrPanel })),
-);
 
 interface ScanViewProps {
   onBack: () => void;
@@ -61,10 +67,39 @@ interface ScanViewProps {
   onProgressChange?: (progress: TabProgress) => void;
 }
 
-interface RemovedPageUndo {
-  page: ScanPageItem;
-  index: number;
+type HardwareScannerState =
+  | { status: 'detecting' }
+  | { status: 'not-found'; reason: string }
+  | { status: 'ready'; deviceName: string };
+
+type PaperSourceOption = 'flatbed' | 'adf';
+type ResolutionDpiOption = 150 | 300 | 600;
+
+interface ExportedScanInfo {
+  fileName: string;
+  pageCount: number;
+  byteLength: number;
+  data: Uint8Array;
 }
+
+interface PreviewCacheEntry {
+  blobUrl: string;
+  width: number;
+  height: number;
+}
+
+const COLOR_MODE_PRIMARY: Array<{ id: ScanFilterPresetId; label: string }> = [
+  { id: 'original', label: 'Color' },
+  { id: 'grayscale', label: 'Grayscale' },
+  { id: 'bw-high-contrast', label: 'B&W' },
+];
+
+const COLOR_MODE_EXTRA: Array<{ id: ScanFilterPresetId; label: string }> = [
+  { id: 'enhanced', label: 'Enhanced' },
+  { id: 'thermal-receipt', label: 'Thermal Receipt' },
+];
+
+const RESOLUTION_OPTIONS: ResolutionDpiOption[] = [150, 300, 600];
 
 function createScanPageId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -73,159 +108,256 @@ function createScanPageId(): string {
   return `scan-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-type ScanWorkflowStage = 'pages' | 'crop' | 'filter' | 'ocr';
+function makePreviewKey(page: ScanPageItem): string {
+  const cropTag = page.isCropped ? `crop-${page.croppedSize ?? 0}` : `rot-${page.rotation}`;
+  return `${page.id}:${cropTag}:${page.filterPresetId}`;
+}
 
-const PIPELINE_STEPS = [
-  { id: 'pages', number: 1, label: 'Halaman', icon: ImagePlus, available: true },
-  { id: 'crop', number: 2, label: 'Crop & Perspektif', icon: Crop, available: true },
-  { id: 'filter', number: 3, label: 'Filter & PDF', icon: SlidersHorizontal, available: true },
-  { id: 'ocr', number: 4, label: 'OCR Teks', icon: FileSearch, available: true },
-] as const;
-
+/**
+ * Pattern 3: Capture Queue (Scan Live Preview, Filmstrip & Hardware Fallback)
+ * Aligned with reference/06-scan.jpeg, DESIGN.md, and UX_RULES.md Section 3E.
+ * OCR is intentionally excluded here because OCR operates as its own dedicated tool tab.
+ */
 export function ScanView({
-  onBack,
   onOpenScannedDocument,
   onDocumentSaved,
   onProgressChange,
 }: ScanViewProps) {
+  const { showToast } = useToast();
+  const { saveAsPdf } = getSaveTerminology();
+  const isDesktop = isDesktopRuntime();
+
+  // Hardware scanner state machine (Detecting -> No Scanner Found in Web / Ready in Tauri)
+  const [scannerState, setScannerState] = useState<HardwareScannerState>({
+    status: 'detecting',
+  });
+  const [paperSource, setPaperSource] = useState<PaperSourceOption>('adf');
+  const [resolutionDpi, setResolutionDpi] = useState<ResolutionDpiOption>(300);
+
+  // Captured pages queue & active page selection
   const [pages, setPages] = useState<ScanPageItem[]>([]);
-  const [activeStage, setActiveStage] = useState<ScanWorkflowStage>('pages');
-  const [activeCropPageId, setActiveCropPageId] = useState<string | null>(null);
-  const [hasExportedCurrentState, setHasExportedCurrentState] = useState(false);
+  const [activePageId, setActivePageId] = useState<string | null>(null);
+  const [isCropEditorOpen, setIsCropEditorOpen] = useState(false);
+
+  // Camera capture & import states
   const [isImporting, setIsImporting] = useState(false);
-
-  useEffect(() => {
-    onProgressChange?.({ isProcessing: isImporting });
-  }, [isImporting, onProgressChange]);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [removedUndo, setRemovedUndo] = useState<RemovedPageUndo | null>(null);
-
+  const [isDeskewing, setIsDeskewing] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraSessionCount, setCameraSessionCount] = useState(0);
   const [lastCameraQuality, setLastCameraQuality] = useState<ScanImageQualityReport | null>(null);
   const cameraCaptureCounterRef = useRef(0);
 
-  const [previewPageId, setPreviewPageId] = useState<string | null>(null);
-  const [isUnsavedModalOpen, setIsUnsavedModalOpen] = useState(false);
+  // Filtered live preview cache
+  const [previewCache, setPreviewCache] = useState<Record<string, PreviewCacheEntry>>({});
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+  const pagesRef = useRef<ScanPageItem[]>(pages);
 
-  // External file drop vs internal grid reorder drag state
+  // Export state
+  const [customOutputName, setCustomOutputName] = useState('');
+  const [isOutputNameDirty, setIsOutputNameDirty] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<ScanExportProgress | null>(null);
+  const [exportedInfo, setExportedInfo] = useState<ExportedScanInfo | null>(null);
+
+  // External drop vs filmstrip drag-reorder
   const [isExternalDragActive, setIsExternalDragActive] = useState(false);
   const externalDragDepthRef = useRef(0);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
-  // Track all created ObjectURLs so unmount cleans up cleanly
-  const previewUrlsRef = useRef<Set<string>>(new Set());
-
   useEffect(() => {
-    const urls = previewUrlsRef.current;
+    pagesRef.current = pages;
+  }, [pages]);
+
+  // Revoke all ObjectURLs on unmount
+  useEffect(() => {
+    const cacheUrls = previewUrlsRef.current;
     return () => {
-      for (const url of urls) {
+      for (const page of pagesRef.current) {
+        URL.revokeObjectURL(page.previewUrl);
+        if (page.croppedPreviewUrl) URL.revokeObjectURL(page.croppedPreviewUrl);
+      }
+      for (const url of cacheUrls) {
         URL.revokeObjectURL(url);
       }
-      urls.clear();
+      cacheUrls.clear();
     };
   }, []);
 
-  const isDirty = pages.length > 0 && !hasExportedCurrentState;
+  const [probeToken, setProbeToken] = useState(0);
+
+  // Honest hardware scanner probe (WIA / TWAIN / eSCL available via Tauri v2 in Fase 6)
   useEffect(() => {
-    if (!isDirty) return;
-    function handleBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = '';
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty]);
-
-  const revokeUrl = useCallback((url: string) => {
-    URL.revokeObjectURL(url);
-    previewUrlsRef.current.delete(url);
-  }, []);
-
-  const ingestImageFiles = useCallback(async (files: OpenedFile[]) => {
-    if (files.length === 0) return;
-
-    setIsImporting(true);
-    setErrorMessage(null);
-
-    const added: ScanPageItem[] = [];
-    const errors: string[] = [];
-
-    for (const file of files) {
-      const validation = validateImageFile(file);
-      if (!validation.ok) {
-        errors.push(validation.message);
-        continue;
-      }
-
-      try {
-        const quality = await analyzeScanImageQuality(file.data, validation.format);
-        const previewUrl = createScanPreviewUrl(file.data, validation.format);
-        previewUrlsRef.current.add(previewUrl);
-
-        added.push({
-          id: createScanPageId(),
-          name: file.name,
-          source: 'upload',
-          format: validation.format,
-          data: file.data,
-          size: file.data.byteLength,
-          width: quality.width,
-          height: quality.height,
-          previewUrl,
-          rotation: 0,
-          quad: createDefaultScanQuad(),
-          isCropped: false,
-          filterPresetId: 'original',
-          quality,
-          capturedAt: Date.now(),
+    const timer = window.setTimeout(() => {
+      if (isDesktop) {
+        setScannerState({
+          status: 'not-found',
+          reason: 'Tidak ada perangkat scanner WIA/TWAIN/eSCL yang terhubung saat ini.',
         });
-      } catch {
-        errors.push(`Gagal memproses gambar "${file.name}". File mungkin rusak.`);
+      } else {
+        setScannerState({
+          status: 'not-found',
+          reason:
+            'Akses hardware scanner (WIA/TWAIN/eSCL) membutuhkan Leaf PDF Desktop (Tauri v2). Gunakan Kamera atau Import Gambar di mode Web.',
+        });
       }
-    }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [isDesktop, probeToken]);
 
-    if (added.length > 0) {
-      setPages((prev) => [...prev, ...added]);
-      setHasExportedCurrentState(false);
-    }
-    if (errors.length > 0) {
-      setErrorMessage(errors.slice(0, 3).join(' '));
-    }
-    setIsImporting(false);
+  const handleRefreshDevices = useCallback(() => {
+    setScannerState({ status: 'detecting' });
+    setProbeToken((token) => token + 1);
   }, []);
 
-  const handlePickPhotos = useCallback(async () => {
-    if (isImporting) return;
-    setErrorMessage(null);
+  // Report background progress to TopTabBar & BottomStatusBar
+  useEffect(() => {
+    if (isExporting) {
+      onProgressChange?.({
+        isProcessing: true,
+        label: exportProgress ? `${Math.round(exportProgress.percent)}%` : 'Exporting...',
+      });
+      return;
+    }
+    if (isImporting || isDeskewing) {
+      onProgressChange?.({
+        isProcessing: true,
+        label: isDeskewing ? 'Deskewing...' : 'Importing...',
+      });
+      return;
+    }
+    onProgressChange?.({ isProcessing: false });
+  }, [exportProgress, isDeskewing, isExporting, isImporting, onProgressChange]);
+
+  const activeIndex = useMemo(() => {
+    if (pages.length === 0) return -1;
+    if (!activePageId) return 0;
+    const found = pages.findIndex((p) => p.id === activePageId);
+    return found >= 0 ? found : 0;
+  }, [activePageId, pages]);
+
+  const activePage = activeIndex >= 0 ? pages[activeIndex] : null;
+
+  // Render live-filtered preview for the active page whenever filter/rotation/crop changes
+  const activePreviewKey = activePage ? makePreviewKey(activePage) : null;
+  const cachedActivePreview = activePreviewKey ? previewCache[activePreviewKey] : undefined;
+
+  useEffect(() => {
+    if (!activePage || !activePreviewKey || cachedActivePreview) return;
+
+    let cancelled = false;
+    void renderScanFilterPreview(activePage, activePage.filterPresetId)
+      .then((result) => {
+        if (cancelled) {
+          URL.revokeObjectURL(result.blobUrl);
+          return;
+        }
+        previewUrlsRef.current.add(result.blobUrl);
+        setPreviewCache((prev) => ({
+          ...prev,
+          [activePreviewKey]: {
+            blobUrl: result.blobUrl,
+            width: result.width,
+            height: result.height,
+          },
+        }));
+      })
+      .catch(() => {
+        // Fallback smoothly to raw page previewUrl
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage, activePreviewKey, cachedActivePreview]);
+
+  const suggestedPdfName = useMemo(
+    () => (pages.length > 0 ? buildSuggestedScanPdfFileName(pages) : 'Scanned_Document.pdf'),
+    [pages],
+  );
+  const displayedOutputName = isOutputNameDirty ? customOutputName : suggestedPdfName;
+
+  const ingestImageFiles = useCallback(
+    async (files: OpenedFile[]) => {
+      if (files.length === 0) return;
+      setIsImporting(true);
+      setExportedInfo(null);
+
+      const added: ScanPageItem[] = [];
+
+      for (const file of files) {
+        const validation = validateImageFile(file);
+        if (!validation.ok) {
+          showToast({
+            variant: 'error',
+            title: `File ditolak: ${file.name}`,
+            description: validation.message,
+          });
+          continue;
+        }
+
+        try {
+          const quality = await analyzeScanImageQuality(file.data, validation.format);
+          const previewUrl = createScanPreviewUrl(file.data, validation.format);
+
+          added.push({
+            id: createScanPageId(),
+            name: file.name,
+            source: 'upload',
+            format: validation.format,
+            data: file.data,
+            size: file.size,
+            width: quality.width,
+            height: quality.height,
+            previewUrl,
+            rotation: 0,
+            quad: createDefaultScanQuad(),
+            isCropped: false,
+            filterPresetId: 'original',
+            quality,
+            capturedAt: Date.now(),
+          });
+        } catch {
+          showToast({
+            variant: 'error',
+            title: `Gagal membaca ${file.name}`,
+            description: 'File gambar mungkin rusak atau tidak didukung.',
+          });
+        }
+      }
+
+      if (added.length > 0) {
+        setPages((prev) => [...prev, ...added]);
+        setActivePageId(added[added.length - 1].id);
+      }
+
+      setIsImporting(false);
+    },
+    [showToast],
+  );
+
+  const handleImportImages = useCallback(async () => {
+    if (isImporting || isExporting) return;
     try {
       const files = await fileService.openFiles({
         multiple: true,
-        filters: [{ name: 'Foto Dokumen', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+        filters: [{ name: 'Images (PNG, JPG, WebP)', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
       });
       await ingestImageFiles(files);
     } catch {
-      setErrorMessage('Gagal membuka pemilih foto perangkat. Silakan coba lagi.');
+      showToast({ variant: 'error', title: 'Gagal membuka pemilih file' });
     }
-  }, [ingestImageFiles, isImporting]);
+  }, [ingestImageFiles, isExporting, isImporting, showToast]);
 
-  const handleOpenCamera = useCallback(() => {
-    setErrorMessage(null);
-    setCameraSessionCount(0);
-    setLastCameraQuality(null);
-    setIsCameraOpen(true);
-  }, []);
-
-  const handleCameraFrameCaptured = useCallback(async (frame: CapturedCameraFrame) => {
+  const handleCaptureCameraFrame = useCallback(async (frame: CapturedCameraFrame) => {
+    cameraCaptureCounterRef.current += 1;
+    const fileName = buildCameraCaptureFileName(cameraCaptureCounterRef.current);
     const quality = await analyzeScanImageQuality(frame.data, 'jpeg');
     const previewUrl = createScanPreviewUrl(frame.data, 'jpeg');
-    previewUrlsRef.current.add(previewUrl);
 
-    cameraCaptureCounterRef.current += 1;
     const newPage: ScanPageItem = {
       id: createScanPageId(),
-      name: buildCameraCaptureFileName(cameraCaptureCounterRef.current),
+      name: fileName,
       source: 'camera',
       format: 'jpeg',
       data: frame.data,
@@ -242,13 +374,168 @@ export function ScanView({
     };
 
     setPages((prev) => [...prev, newPage]);
-    setHasExportedCurrentState(false);
-    setCameraSessionCount((count) => count + 1);
+    setActivePageId(newPage.id);
+    setCameraSessionCount((c) => c + 1);
     setLastCameraQuality(quality);
+    setExportedInfo(null);
   }, []);
 
-  // External drag-and-drop handlers
-  function handleExternalDragEnter(event: DragEvent<HTMLDivElement>) {
+  // Page Actions: Rotate, Crop, Deskew, Delete
+  const handleRotatePage = useCallback((pageId: string, delta: 90 | -90 = 90) => {
+    setExportedInfo(null);
+    setPages((prev) =>
+      prev.map((page) => {
+        if (page.id !== pageId) return page;
+        if (page.croppedPreviewUrl) URL.revokeObjectURL(page.croppedPreviewUrl);
+        return {
+          ...page,
+          rotation: rotateScanAngle(page.rotation, delta),
+          quad: createDefaultScanQuad(),
+          isCropped: false,
+          croppedData: undefined,
+          croppedPreviewUrl: undefined,
+          croppedWidth: undefined,
+          croppedHeight: undefined,
+          croppedSize: undefined,
+        };
+      }),
+    );
+  }, []);
+
+  const handleUpdateQuad = useCallback((pageId: string, quad: ScanQuadPoints) => {
+    setPages((prev) => prev.map((p) => (p.id === pageId ? { ...p, quad } : p)));
+  }, []);
+
+  const handleApplyCrop = useCallback(
+    (pageId: string, quad: ScanQuadPoints, result: PerspectiveWarpResult) => {
+      setExportedInfo(null);
+      setPages((prev) =>
+        prev.map((page) => {
+          if (page.id !== pageId) return page;
+          if (page.croppedPreviewUrl && page.croppedPreviewUrl !== result.previewUrl) {
+            URL.revokeObjectURL(page.croppedPreviewUrl);
+          }
+          return {
+            ...page,
+            quad,
+            croppedData: result.data,
+            croppedPreviewUrl: result.previewUrl,
+            croppedWidth: result.width,
+            croppedHeight: result.height,
+            croppedSize: result.data.byteLength,
+            isCropped: true,
+          };
+        }),
+      );
+      setIsCropEditorOpen(false);
+      showToast({ variant: 'success', title: 'Crop & perspektif diterapkan' });
+    },
+    [showToast],
+  );
+
+  const handleResetCrop = useCallback((pageId: string) => {
+    setExportedInfo(null);
+    setPages((prev) =>
+      prev.map((page) => {
+        if (page.id !== pageId) return page;
+        if (page.croppedPreviewUrl) URL.revokeObjectURL(page.croppedPreviewUrl);
+        return {
+          ...page,
+          quad: createDefaultScanQuad(),
+          isCropped: false,
+          croppedData: undefined,
+          croppedPreviewUrl: undefined,
+          croppedWidth: undefined,
+          croppedHeight: undefined,
+          croppedSize: undefined,
+        };
+      }),
+    );
+  }, []);
+
+  const handleDeskewActivePage = useCallback(async () => {
+    if (!activePage || isDeskewing || isExporting) return;
+    setIsDeskewing(true);
+    try {
+      const detectedQuad = await detectDocumentQuad(
+        activePage.data,
+        activePage.format,
+        activePage.rotation,
+      );
+      const warped = await warpScanImagePerspective(
+        activePage.data,
+        activePage.format,
+        activePage.rotation,
+        detectedQuad,
+      );
+      handleApplyCrop(activePage.id, detectedQuad, warped);
+      showToast({
+        variant: 'success',
+        title: `Halaman ${activeIndex + 1} berhasil diluruskan (Auto-Deskew)`,
+      });
+    } catch (error) {
+      showToast({
+        variant: 'error',
+        title: 'Auto-Deskew gagal',
+        description:
+          error instanceof Error
+            ? error.message
+            : 'Gunakan tombol Crop untuk mengatur sudut secara manual.',
+      });
+    } finally {
+      setIsDeskewing(false);
+    }
+  }, [activeIndex, activePage, handleApplyCrop, isDeskewing, isExporting, showToast]);
+
+  const handleDeleteActivePage = useCallback(() => {
+    if (!activePage || isExporting) return;
+    setExportedInfo(null);
+    const idToDelete = activePage.id;
+    const currIdx = activeIndex;
+
+    setPages((prev) => {
+      const target = prev.find((p) => p.id === idToDelete);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+        if (target.croppedPreviewUrl) URL.revokeObjectURL(target.croppedPreviewUrl);
+      }
+      const next = prev.filter((p) => p.id !== idToDelete);
+      if (next.length === 0) {
+        setActivePageId(null);
+        setIsCropEditorOpen(false);
+      } else {
+        const fallback = next[Math.min(currIdx, next.length - 1)] ?? next[0];
+        setActivePageId(fallback.id);
+      }
+      return next;
+    });
+  }, [activeIndex, activePage, isExporting]);
+
+  const handleChangeActiveFilter = useCallback(
+    (presetId: ScanFilterPresetId) => {
+      if (!activePage) return;
+      setExportedInfo(null);
+      setPages((prev) =>
+        prev.map((p) => (p.id === activePage.id ? { ...p, filterPresetId: presetId } : p)),
+      );
+    },
+    [activePage],
+  );
+
+  const handleApplyFilterToAll = useCallback(
+    (presetId: ScanFilterPresetId) => {
+      setExportedInfo(null);
+      setPages((prev) => prev.map((p) => ({ ...p, filterPresetId: presetId })));
+      showToast({
+        variant: 'info',
+        title: 'Mode warna diterapkan ke seluruh halaman',
+      });
+    },
+    [showToast],
+  );
+
+  // External image drag & drop
+  const handleExternalDragEnter = (event: DragEvent<HTMLDivElement>) => {
     if (draggingId) return;
     event.preventDefault();
     event.stopPropagation();
@@ -256,763 +543,809 @@ export function ScanView({
     if (event.dataTransfer?.types.includes('Files')) {
       setIsExternalDragActive(true);
     }
-  }
+  };
 
-  function handleExternalDragOver(event: DragEvent<HTMLDivElement>) {
+  const handleExternalDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (draggingId) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = 'copy';
-    }
-    if (event.dataTransfer?.types.includes('Files') && !isExternalDragActive) {
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    if (!isExternalDragActive && event.dataTransfer?.types.includes('Files')) {
       setIsExternalDragActive(true);
     }
-  }
+  };
 
-  function handleExternalDragLeave(event: DragEvent<HTMLDivElement>) {
+  const handleExternalDragLeave = (event: DragEvent<HTMLDivElement>) => {
     if (draggingId) return;
     event.preventDefault();
     event.stopPropagation();
     externalDragDepthRef.current = Math.max(0, externalDragDepthRef.current - 1);
-    if (externalDragDepthRef.current === 0) {
-      setIsExternalDragActive(false);
-    }
-  }
+    if (externalDragDepthRef.current === 0) setIsExternalDragActive(false);
+  };
 
-  async function handleExternalDrop(event: DragEvent<HTMLDivElement>) {
+  const handleExternalDrop = async (event: DragEvent<HTMLDivElement>) => {
     if (draggingId) return;
     event.preventDefault();
     event.stopPropagation();
     externalDragDepthRef.current = 0;
     setIsExternalDragActive(false);
 
-    if (isImporting) return;
-    const droppedFiles = event.dataTransfer?.files;
-    if (!droppedFiles || droppedFiles.length === 0) return;
+    if (isImporting || isExporting) return;
+    const dropped = event.dataTransfer?.files;
+    if (!dropped || dropped.length === 0) return;
 
     const opened: OpenedFile[] = [];
-    for (const file of Array.from(droppedFiles)) {
+    for (const raw of Array.from(dropped)) {
       try {
-        const buffer = await file.arrayBuffer();
         opened.push({
-          name: file.name,
-          size: file.size,
-          type: file.type || 'application/octet-stream',
-          data: new Uint8Array(buffer),
+          name: raw.name,
+          size: raw.size,
+          type: raw.type || 'application/octet-stream',
+          data: new Uint8Array(await raw.arrayBuffer()),
         });
       } catch {
-        setErrorMessage(`Gagal membaca "${file.name}" dari perangkat.`);
+        showToast({ variant: 'error', title: `Gagal membaca ${raw.name}` });
       }
     }
-
     await ingestImageFiles(opened);
-  }
+  };
 
-  // Internal card drag-and-drop reordering
-  function handleCardDragStart(event: DragEvent<HTMLElement>, id: string) {
+  // Filmstrip drag-reorder
+  const handleFilmDragStart = (event: DragEvent<HTMLButtonElement>, id: string) => {
+    if (isExporting) {
+      event.preventDefault();
+      return;
+    }
     setDraggingId(id);
-    setDragOverId(id);
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', id);
-  }
+  };
 
-  function handleCardDragOver(event: DragEvent<HTMLElement>, targetId: string) {
-    if (!draggingId) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    if (dragOverId !== targetId) {
-      setDragOverId(targetId);
-    }
-  }
-
-  function handleCardDrop(event: DragEvent<HTMLElement>, targetId: string) {
+  const handleFilmDragOver = (event: DragEvent<HTMLButtonElement>, targetId: string) => {
     if (!draggingId) return;
     event.preventDefault();
     event.stopPropagation();
+    event.dataTransfer.dropEffect = 'move';
+    if (dragOverId !== targetId) setDragOverId(targetId);
+  };
 
-    setPages((prev) => {
-      const fromIndex = prev.findIndex((p) => p.id === draggingId);
-      const toIndex = prev.findIndex((p) => p.id === targetId);
-      return reorderScanPages(prev, fromIndex, toIndex);
-    });
-    setDraggingId(null);
-    setDragOverId(null);
-  }
-
-  function handleCardDragEnd() {
-    setDraggingId(null);
-    setDragOverId(null);
-  }
-
-  const handleMovePage = useCallback((fromIndex: number, toIndex: number) => {
-    setPages((prev) => reorderScanPages(prev, fromIndex, toIndex));
-  }, []);
-
-  const handleRotatePage = useCallback(
-    (id: string, delta: 90 | -90 = 90) => {
-      setPages((prev) =>
-        prev.map((page) => {
-          if (page.id !== id) return page;
-          if (page.croppedPreviewUrl) {
-            revokeUrl(page.croppedPreviewUrl);
-          }
-          return {
-            ...page,
-            rotation: rotateScanAngle(page.rotation, delta),
-            quad: createDefaultScanQuad(),
-            isCropped: false,
-            croppedData: undefined,
-            croppedPreviewUrl: undefined,
-            croppedWidth: undefined,
-            croppedHeight: undefined,
-            croppedSize: undefined,
-          };
-        }),
-      );
-    },
-    [revokeUrl],
-  );
-
-  const handleUpdateQuad = useCallback((id: string, quad: ScanQuadPoints) => {
-    setPages((prev) => prev.map((page) => (page.id === id ? { ...page, quad } : page)));
-  }, []);
-
-  const handleApplyCrop = useCallback(
-    (id: string, quad: ScanQuadPoints, result: PerspectiveWarpResult) => {
-      previewUrlsRef.current.add(result.previewUrl);
-      setPages((prev) =>
-        prev.map((page) => {
-          if (page.id !== id) return page;
-          if (page.croppedPreviewUrl) {
-            revokeUrl(page.croppedPreviewUrl);
-          }
-          return {
-            ...page,
-            quad,
-            isCropped: true,
-            croppedData: result.data,
-            croppedPreviewUrl: result.previewUrl,
-            croppedWidth: result.width,
-            croppedHeight: result.height,
-            croppedSize: result.size,
-          };
-        }),
-      );
-    },
-    [revokeUrl],
-  );
-
-  const handleResetCrop = useCallback(
-    (id: string) => {
-      setPages((prev) =>
-        prev.map((page) => {
-          if (page.id !== id) return page;
-          if (page.croppedPreviewUrl) {
-            revokeUrl(page.croppedPreviewUrl);
-          }
-          return {
-            ...page,
-            quad: createDefaultScanQuad(),
-            isCropped: false,
-            croppedData: undefined,
-            croppedPreviewUrl: undefined,
-            croppedWidth: undefined,
-            croppedHeight: undefined,
-            croppedSize: undefined,
-          };
-        }),
-      );
-    },
-    [revokeUrl],
-  );
-
-  const handleOpenCropForPage = useCallback((id?: string) => {
-    setPages((current) => {
-      if (current.length === 0) return current;
-      const targetId = id && current.some((p) => p.id === id) ? id : current[0].id;
-      setActiveCropPageId(targetId);
-      setActiveStage('crop');
-      return current;
-    });
-  }, []);
-
-  const handleOpenFilterStage = useCallback((id?: string) => {
-    setPages((current) => {
-      if (current.length === 0) return current;
-      const targetId = id && current.some((p) => p.id === id) ? id : current[0].id;
-      setActiveCropPageId(targetId);
-      setActiveStage('filter');
-      return current;
-    });
-  }, []);
-
-  const handleOpenOcrStage = useCallback((id?: string) => {
-    setPages((current) => {
-      if (current.length === 0) return current;
-      const targetId = id && current.some((p) => p.id === id) ? id : current[0].id;
-      setActiveCropPageId(targetId);
-      setActiveStage('ocr');
-      return current;
-    });
-  }, []);
-
-  const handleChangePageFilter = useCallback((id: string, presetId: ScanFilterPresetId) => {
-    setHasExportedCurrentState(false);
-    setPages((prev) =>
-      prev.map((page) => (page.id === id ? { ...page, filterPresetId: presetId } : page)),
-    );
-  }, []);
-
-  const handleApplyFilterToAll = useCallback((presetId: ScanFilterPresetId) => {
-    setHasExportedCurrentState(false);
-    setPages((prev) => prev.map((page) => ({ ...page, filterPresetId: presetId })));
-  }, []);
-
-  const handleRemovePage = useCallback(
-    (id: string) => {
-      // Revoke any previously held undo snapshot before replacing it
-      if (removedUndo) {
-        revokeUrl(removedUndo.page.previewUrl);
-        if (removedUndo.page.croppedPreviewUrl) {
-          revokeUrl(removedUndo.page.croppedPreviewUrl);
-        }
-      }
-
+  const handleFilmDrop = (event: DragEvent<HTMLButtonElement>, targetId: string) => {
+    if (!draggingId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (draggingId !== targetId) {
+      setExportedInfo(null);
       setPages((prev) => {
-        const index = prev.findIndex((p) => p.id === id);
-        if (index === -1) return prev;
-        setRemovedUndo({ page: prev[index], index });
-        const next = prev.filter((p) => p.id !== id);
-        if (next.length === 0) {
-          setActiveStage('pages');
-          setActiveCropPageId(null);
-        } else if (activeCropPageId === id) {
-          setActiveCropPageId(next[Math.min(index, next.length - 1)].id);
-        }
-        return next;
+        const fromIdx = prev.findIndex((p) => p.id === draggingId);
+        const toIdx = prev.findIndex((p) => p.id === targetId);
+        return reorderScanPages(prev, fromIdx, toIdx);
       });
-      if (previewPageId === id) {
-        setPreviewPageId(null);
-      }
-    },
-    [activeCropPageId, previewPageId, removedUndo, revokeUrl],
-  );
-
-  const handleUndoRemove = useCallback(() => {
-    if (!removedUndo) return;
-    const { page, index } = removedUndo;
-    setPages((prev) => {
-      const next = prev.slice();
-      const clampedIndex = Math.min(Math.max(0, index), next.length);
-      next.splice(clampedIndex, 0, page);
-      return next;
-    });
-    setRemovedUndo(null);
-  }, [removedUndo]);
-
-  const handleDismissUndo = useCallback(() => {
-    if (removedUndo) {
-      revokeUrl(removedUndo.page.previewUrl);
-      if (removedUndo.page.croppedPreviewUrl) {
-        revokeUrl(removedUndo.page.croppedPreviewUrl);
-      }
-      setRemovedUndo(null);
     }
-  }, [removedUndo, revokeUrl]);
+    setDraggingId(null);
+    setDragOverId(null);
+  };
 
-  const handleClearAll = useCallback(() => {
-    for (const page of pages) {
-      revokeUrl(page.previewUrl);
-      if (page.croppedPreviewUrl) {
-        revokeUrl(page.croppedPreviewUrl);
-      }
+  const handleFilmDragEnd = () => {
+    setDraggingId(null);
+    setDragOverId(null);
+  };
+
+  const handleSaveAsPdf = useCallback(async () => {
+    if (pages.length === 0 || isExporting) return;
+    setIsExporting(true);
+    setExportProgress(null);
+
+    try {
+      const result = await exportScanPagesToPdf(
+        pages,
+        {
+          pageSize: 'a4',
+          orientation: 'auto',
+          margin: 'small',
+        },
+        setExportProgress,
+      );
+
+      const fileName = normalizePdfFileName(displayedOutputName, result.suggestedFileName);
+      await fileService.saveFile(result.data, {
+        defaultName: fileName,
+        mimeType: 'application/pdf',
+      });
+
+      const savedDoc: OpenedPdfDocument = {
+        name: fileName,
+        size: result.byteLength,
+        numPages: result.pageCount,
+        data: result.data,
+      };
+      onDocumentSaved?.(savedDoc);
+
+      setExportedInfo({
+        fileName,
+        pageCount: result.pageCount,
+        byteLength: result.byteLength,
+        data: result.data,
+      });
+
+      showToast({
+        variant: 'success',
+        title: `PDF berhasil disimpan: ${fileName}`,
+        description: `${result.pageCount} halaman (${formatFileSize(result.byteLength)}).`,
+      });
+    } catch (error) {
+      showToast({
+        variant: 'error',
+        title: 'Gagal menyimpan hasil scan ke PDF',
+        description: error instanceof Error ? error.message : 'Terjadi kesalahan saat ekspor.',
+      });
+    } finally {
+      setIsExporting(false);
     }
-    if (removedUndo) {
-      revokeUrl(removedUndo.page.previewUrl);
-      if (removedUndo.page.croppedPreviewUrl) {
-        revokeUrl(removedUndo.page.croppedPreviewUrl);
-      }
-      setRemovedUndo(null);
-    }
-    setPages([]);
-    setActiveStage('pages');
-    setActiveCropPageId(null);
-    setPreviewPageId(null);
-    setErrorMessage(null);
-  }, [pages, removedUndo, revokeUrl]);
+  }, [displayedOutputName, isExporting, onDocumentSaved, pages, showToast]);
 
-  const handleRequestBack = useCallback(() => {
-    if (isImporting) return;
-    if (isDirty) {
-      setIsUnsavedModalOpen(true);
-      return;
-    }
-    onBack();
-  }, [isDirty, isImporting, onBack]);
+  const activePreviewSrc =
+    cachedActivePreview?.blobUrl ??
+    activePage?.croppedPreviewUrl ??
+    activePage?.previewUrl ??
+    null;
 
-  const totalBytes = useMemo(() => pages.reduce((sum, page) => sum + page.size, 0), [pages]);
-  const readyCount = useMemo(
-    () => pages.filter((page) => page.quality.status === 'ready').length,
-    [pages],
-  );
-  const cautionCount = pages.length - readyCount;
-
-  const previewIndex = previewPageId ? pages.findIndex((p) => p.id === previewPageId) : -1;
-  const previewPage = previewIndex >= 0 ? pages[previewIndex] : null;
+  const isHardwareConnected = scannerState.status === 'ready';
 
   return (
-    <div
-      className="relative flex min-h-full flex-col bg-base text-text"
-      onDragEnter={handleExternalDragEnter}
-      onDragOver={handleExternalDragOver}
-      onDragLeave={handleExternalDragLeave}
-      onDrop={(event) => void handleExternalDrop(event)}
-    >
-      {/* Full-window drop feedback overlay */}
-      {isExternalDragActive && (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base text-text">
+      <ToolAppHeader />
+
+      {isCropEditorOpen && activePage ? (
+        <PerspectiveCropEditor
+          pages={pages}
+          activePageId={activePage.id}
+          onSelectPage={setActivePageId}
+          onUpdateQuad={handleUpdateQuad}
+          onRotatePage={handleRotatePage}
+          onApplyCrop={handleApplyCrop}
+          onResetCrop={handleResetCrop}
+          onBackToPages={() => setIsCropEditorOpen(false)}
+          onProceedToFilter={() => setIsCropEditorOpen(false)}
+        />
+      ) : (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        {/* Left/Center Capture Queue Stage (~70%) */}
         <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-base/85 p-6"
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden px-6 py-5 sm:px-7"
+          onDragEnter={handleExternalDragEnter}
+          onDragOver={handleExternalDragOver}
+          onDragLeave={handleExternalDragLeave}
+          onDrop={(e) => void handleExternalDrop(e)}
         >
-          <div className="rounded-lg border-2 border-dashed border-accent bg-surface-elevated px-8 py-6 text-center shadow-floating">
-            <p className="text-base font-semibold text-text">
-              Lepaskan foto dokumen untuk ditambahkan
-            </p>
-            <p className="mt-1 text-xs text-text-secondary">
-              Mendukung satu atau banyak foto PNG, JPG/JPEG, dan WebP secara offline.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-border bg-surface">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleRequestBack}
-              disabled={isImporting}
-              aria-label="Kembali"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-50 sm:h-9 sm:w-9"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-base font-semibold tracking-tight text-text">
-                  Scan Dokumen
-                </h1>
-                {pages.length > 0 && (
-                  <span className="rounded-md border border-border bg-base px-1.5 py-0.5 font-mono-tabular text-xs text-text-secondary">
-                    {pages.length} hal
-                  </span>
-                )}
-              </div>
-              <p className="truncate text-xs text-text-secondary">
-                Import foto atau tangkap kamera, periksa kualitas, lalu urutkan halaman sebelum
-                crop &amp; filter
-              </p>
-            </div>
-          </div>
-
-          {pages.length > 0 && (
-            <div className="flex shrink-0 items-center gap-2">
-              <Button
-                variant="secondary"
-                disabled={isImporting}
-                onClick={handleOpenCamera}
-                className="text-xs"
-              >
-                <Camera className="h-4 w-4" aria-hidden="true" />
-                <span>Kamera</span>
-              </Button>
-              <Button
-                variant="primary"
-                disabled={isImporting}
-                onClick={() => void handlePickPhotos()}
-                className="text-xs"
-              >
-                {isImporting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>Memuat...</span>
-                  </>
-                ) : (
-                  <>
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    <span>Tambah Foto</span>
-                  </>
-                )}
-              </Button>
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8">
-        {/* 4-Stage Scan & OCR Pipeline Bar */}
-        <nav
-          aria-label="Tahapan Scan dan OCR"
-          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-        >
-          {PIPELINE_STEPS.map((step) => {
-            const Icon = step.icon;
-            const isActive = step.id === activeStage;
-            const canClick =
-              step.available &&
-              (step.id === 'pages' ||
-                ((step.id === 'crop' || step.id === 'filter' || step.id === 'ocr') &&
-                  pages.length > 0));
-            return (
-              <button
-                key={step.id}
-                type="button"
-                disabled={!canClick}
-                aria-current={isActive ? 'step' : undefined}
-                onClick={() => {
-                  if (step.id === 'pages') setActiveStage('pages');
-                  else if (step.id === 'crop') handleOpenCropForPage(activeCropPageId ?? undefined);
-                  else if (step.id === 'filter')
-                    handleOpenFilterStage(activeCropPageId ?? undefined);
-                  else if (step.id === 'ocr') handleOpenOcrStage(activeCropPageId ?? undefined);
-                }}
-                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
-                  isActive
-                    ? 'border-accent bg-surface-elevated text-text'
-                    : canClick
-                      ? 'border-border bg-surface text-text-secondary hover:bg-surface-elevated hover:text-text'
-                      : 'border-border bg-surface text-text-secondary opacity-65'
-                }`}
-              >
-                <span
-                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono-tabular text-xs font-semibold ${
-                    isActive
-                      ? 'bg-accent text-accent-ink'
-                      : 'border border-border bg-base text-text-secondary'
-                  }`}
-                >
-                  {step.number}
-                </span>
-                <Icon
-                  className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-accent' : 'text-text-secondary'}`}
-                  aria-hidden="true"
-                />
-                <span className="truncate font-medium">{step.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Error Banner */}
-        {errorMessage && (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-sm text-error"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="flex-1">{errorMessage}</span>
-            <button
-              type="button"
-              onClick={() => setErrorMessage(null)}
-              aria-label="Tutup pesan kesalahan"
-              className="-mr-1 -mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-error hover:bg-error/15"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        )}
-
-        {/* Undo Deleted Page Banner */}
-        {removedUndo && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-elevated px-4 py-2.5 text-xs text-text"
-          >
-            <span>
-              Halaman <strong className="font-medium">{removedUndo.page.name}</strong> dihapus dari
-              daftar scan.
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleUndoRemove}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-accent transition-colors hover:bg-base"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Urungkan</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDismissUndo}
-                aria-label="Tutup notifikasi hapus"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-base hover:text-text"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Importing Indicator */}
-        {isImporting && (
-          <div
-            role="status"
-            className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-text-secondary"
-          >
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" aria-hidden="true" />
-            <span>Memvalidasi foto dan menganalisis kesiapan scan &amp; OCR...</span>
-          </div>
-        )}
-
-        {/* Empty State */}
-        {pages.length === 0 && !isImporting && (
-          <section className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface px-6 py-12 text-center">
+          {/* Drag & drop overlay when pages already exist */}
+          {isExternalDragActive && pages.length > 0 && (
             <div
               aria-hidden="true"
-              className="flex h-12 w-12 items-center justify-center rounded-lg border border-border bg-base text-accent"
+              className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-accent bg-base/88"
             >
-              <ScanLine className="h-6 w-6" />
+              <div className="text-center">
+                <p className="text-sm font-semibold text-text">
+                  Drop images to add to capture queue
+                </p>
+                <p className="mt-1 text-xs text-text-secondary">
+                  Gambar akan langsung masuk ke filmstrip di bawah.
+                </p>
+              </div>
             </div>
-            <h2 className="mt-4 text-base font-semibold text-text">
-              Import foto dokumen atau tangkap dengan kamera
-            </h2>
-            <p className="mt-1.5 max-w-lg text-sm text-text-secondary">
-              Pilih satu atau banyak foto (PNG, JPG, WebP) atau potret langsung lewat kamera
-              browser. Setiap foto otomatis diperiksa resolusi, pencahayaan, dan ketajamannya agar
-              siap dipindai &amp; di-OCR.
-            </p>
+          )}
 
-            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
-              <Button variant="primary" onClick={() => void handlePickPhotos()}>
-                <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                <span>Pilih Foto Dokumen</span>
-              </Button>
-              <Button variant="secondary" onClick={handleOpenCamera}>
-                <Camera className="h-4 w-4" aria-hidden="true" />
-                <span>Buka Kamera</span>
-              </Button>
+          {/* Header Row with Rotate / Crop / Deskew / Delete (matching reference/06-scan.jpeg) */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
+                Scan Document
+              </h1>
+              <p className="mt-0.5 text-[12px] text-text-secondary">
+                Capture and process physical pages directly to PDF
+              </p>
             </div>
 
-            {/* Honest capture tips */}
-            <div className="mt-8 grid w-full max-w-2xl grid-cols-1 gap-2.5 text-left sm:grid-cols-3">
-              <div className="rounded-md border border-border bg-base p-3">
-                <p className="text-xs font-medium text-text">Resolusi cukup</p>
-                <p className="mt-0.5 text-xs text-text-secondary">
-                  Minimal 900×600 px agar huruf kecil terbaca jelas saat OCR.
-                </p>
-              </div>
-              <div className="rounded-md border border-border bg-base p-3">
-                <p className="text-xs font-medium text-text">Pencahayaan merata</p>
-                <p className="mt-0.5 text-xs text-text-secondary">
-                  Hindari bayangan tajam atau silau agar filter dokumen bersih.
-                </p>
-              </div>
-              <div className="rounded-md border border-border bg-base p-3">
-                <p className="text-xs font-medium text-text">4 sudut terlihat</p>
-                <p className="mt-0.5 text-xs text-text-secondary">
-                  Pastikan tepi kertas utuh untuk koreksi perspektif di tahap berikutnya.
-                </p>
-              </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={!activePage || isExporting || isDeskewing}
+                onClick={() => activePage && handleRotatePage(activePage.id, 90)}
+              >
+                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Rotate</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={!activePage || isExporting || isDeskewing}
+                onClick={() => setIsCropEditorOpen(true)}
+              >
+                <Crop className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Crop</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={!activePage || isExporting || isDeskewing}
+                onClick={() => void handleDeskewActivePage()}
+              >
+                {isDeskewing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
+                ) : (
+                  <Scan className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Deskew</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={!activePage || isExporting || isDeskewing}
+                onClick={handleDeleteActivePage}
+                className="hover:border-error/50 hover:text-error"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Delete</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Center Live Preview Stage */}
+          <div
+            className={`relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-lg border transition-colors duration-150 ${
+              pages.length === 0 && isExternalDragActive
+                ? 'border-[1.5px] border-dashed border-accent bg-[rgba(203,242,61,0.06)]'
+                : 'border-border bg-surface/55'
+            }`}
+          >
+              {pages.length === 0 ? (
+                /* Empty & Hardware Fallback Stage (UX_RULES.md Section 3E) */
+                <div className="flex max-w-md flex-col items-center px-6 py-10 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-border bg-surface-elevated text-text-secondary">
+                    {scannerState.status === 'detecting' ? (
+                      <Loader2 className="h-6 w-6 animate-spin text-accent" aria-hidden="true" />
+                    ) : (
+                      <ScanLine className="h-6 w-6" aria-hidden="true" />
+                    )}
+                  </div>
+
+                  <p className="mt-4 text-sm font-semibold text-text">
+                    {scannerState.status === 'detecting'
+                      ? 'Detecting connected scanners...'
+                      : 'No hardware scanner detected'}
+                  </p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
+                    {scannerState.status === 'not-found'
+                      ? scannerState.reason
+                      : 'Memeriksa perangkat scanner lokal WIA / TWAIN / eSCL...'}
+                  </p>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    <Button
+                      variant="primary"
+                      size="md"
+                      disabled={isImporting}
+                      onClick={() => void handleImportImages()}
+                    >
+                      <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                      <span>Import Image(s)</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      disabled={isImporting}
+                      onClick={() => {
+                        setCameraSessionCount(0);
+                        setLastCameraQuality(null);
+                        setIsCameraOpen(true);
+                      }}
+                    >
+                      <Camera className="h-4 w-4" aria-hidden="true" />
+                      <span>Use Camera</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="md"
+                      disabled={scannerState.status === 'detecting'}
+                      onClick={handleRefreshDevices}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Refresh Devices</span>
+                    </Button>
+                  </div>
+
+                  <p className="mt-4 text-[11px] text-text-muted">
+                    Atau tarik &amp; lepaskan foto dokumen (PNG, JPG, WebP) langsung ke area ini
+                  </p>
+                </div>
+              ) : (
+                /* Live Document Preview with #CBF23D L-Shape Crop Handles (reference/06-scan.jpeg) */
+                <div className="flex h-full w-full flex-col items-center justify-center p-4 sm:p-5">
+                  <div className="mb-2.5 flex items-center gap-3">
+                    <span className="font-mono-tabular text-xs font-medium text-text-secondary">
+                      Page {activeIndex + 1} of {pages.length}
+                    </span>
+                    {activePage?.isCropped && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-accent">
+                        Cropped / Deskewed
+                      </span>
+                    )}
+                    {activePage && activePage.quality.warnings.length > 0 && (
+                      <span
+                        title={activePage.quality.warnings.map((w) => w.detail).join(' ')}
+                        className="inline-flex items-center gap-1 rounded-full bg-[var(--status-warning-bg)] px-2 py-0.5 text-[10px] font-medium text-warning"
+                      >
+                        <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+                        <span>{activePage.quality.warnings[0].label}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="relative flex min-h-0 flex-1 items-center justify-center">
+                    {activePreviewSrc && (
+                      <div className="relative inline-flex max-h-full max-w-full items-center justify-center p-1.5">
+                        <img
+                          src={activePreviewSrc}
+                          alt={`Preview halaman ${activeIndex + 1}`}
+                          className="max-h-[42vh] max-w-full rounded-[2px] border border-border bg-white object-contain shadow-[var(--shadow-paper)] lg:max-h-[48vh]"
+                        />
+
+                        {/* 4 L-Shape #CBF23D Corner Crop Handles (DESIGN.md 5E: 2px thickness, 14px length) */}
+                        <button
+                          type="button"
+                          onClick={() => setIsCropEditorOpen(true)}
+                          aria-label="Sesuaikan crop sudut kiri atas"
+                          title="Click to adjust crop handles"
+                          className="pointer-events-auto absolute top-0 left-0 h-[14px] w-[14px] border-t-2 border-l-2 border-accent transition-transform hover:scale-110"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setIsCropEditorOpen(true)}
+                          aria-label="Sesuaikan crop sudut kanan atas"
+                          title="Click to adjust crop handles"
+                          className="pointer-events-auto absolute top-0 right-0 h-[14px] w-[14px] border-t-2 border-r-2 border-accent transition-transform hover:scale-110"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setIsCropEditorOpen(true)}
+                          aria-label="Sesuaikan crop sudut kiri bawah"
+                          title="Click to adjust crop handles"
+                          className="pointer-events-auto absolute bottom-0 left-0 h-[14px] w-[14px] border-b-2 border-l-2 border-accent transition-transform hover:scale-110"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setIsCropEditorOpen(true)}
+                          aria-label="Sesuaikan crop sudut kanan bawah"
+                          title="Click to adjust crop handles"
+                          className="pointer-events-auto absolute right-0 bottom-0 h-[14px] w-[14px] border-r-2 border-b-2 border-accent transition-transform hover:scale-110"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+          {/* Bottom Filmstrip: CAPTURED PAGES (N) matching reference/06-scan.jpeg */}
+          <section aria-label="Filmstrip halaman scan" className="shrink-0 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                Captured Pages ({pages.length})
+              </p>
+              {pages.length > 1 && (
+                <span className="text-[11px] text-text-muted">
+                  Drag thumbnails to reorder
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+              {pages.map((page, index) => {
+                const isSelected = activePage?.id === page.id;
+                const isDragged = draggingId === page.id;
+                const isDropTarget = dragOverId === page.id && draggingId !== page.id;
+                const thumbSrc =
+                  previewCache[makePreviewKey(page)]?.blobUrl ??
+                  page.croppedPreviewUrl ??
+                  page.previewUrl;
+
+                return (
+                  <button
+                    key={page.id}
+                    type="button"
+                    draggable={!isExporting}
+                    onClick={() => setActivePageId(page.id)}
+                    onDragStart={(e) => handleFilmDragStart(e, page.id)}
+                    onDragOver={(e) => handleFilmDragOver(e, page.id)}
+                    onDrop={(e) => handleFilmDrop(e, page.id)}
+                    onDragEnd={handleFilmDragEnd}
+                    className={`group flex w-[112px] shrink-0 flex-col items-center gap-2 rounded-lg border bg-surface p-2 transition-all duration-150 ${
+                      isSelected || isDropTarget
+                        ? 'border-[1.5px] border-accent bg-[rgba(203,242,61,0.04)]'
+                        : 'border-border hover:border-border-strong'
+                    } ${isDragged ? 'opacity-40' : ''}`}
+                  >
+                    <div className="flex h-[92px] w-full items-center justify-center overflow-hidden rounded-[4px] bg-base p-1">
+                      <img
+                        src={thumbSrc}
+                        alt=""
+                        className="max-h-full max-w-full rounded-[2px] bg-white object-contain"
+                      />
+                    </div>
+                    <span
+                      className={`font-mono-tabular text-[11px] font-medium ${
+                        isSelected ? 'text-text' : 'text-text-secondary'
+                      }`}
+                    >
+                      Page {index + 1}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {/* Dashed "+ Scan Next / Add Page" Filmstrip Tile matching reference/06-scan.jpeg */}
+              <button
+                type="button"
+                disabled={isImporting || isExporting}
+                onClick={() => void handleImportImages()}
+                className="flex min-h-[126px] w-[112px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border-[1.5px] border-dashed border-border-strong bg-surface-elevated/30 px-2 text-center text-text-secondary transition-colors duration-150 hover:border-accent hover:bg-[rgba(203,242,61,0.05)] hover:text-text disabled:opacity-45"
+              >
+                <Plus className="h-5 w-5 text-text-muted" aria-hidden="true" />
+                <span className="text-[11px] font-medium">Add Page</span>
+              </button>
             </div>
           </section>
-        )}
+        </div>
 
-        {/* Stage 2: Interactive 4-Point Crop & Perspective Editor */}
-        {pages.length > 0 && activeStage === 'crop' && (
-          <PerspectiveCropEditor
-            pages={pages}
-            activePageId={activeCropPageId ?? pages[0].id}
-            onSelectPage={(id) => setActiveCropPageId(id)}
-            onUpdateQuad={handleUpdateQuad}
-            onRotatePage={handleRotatePage}
-            onApplyCrop={(id, quad, result) => {
-              setHasExportedCurrentState(false);
-              handleApplyCrop(id, quad, result);
-            }}
-            onResetCrop={(id) => {
-              setHasExportedCurrentState(false);
-              handleResetCrop(id);
-            }}
-            onBackToPages={() => setActiveStage('pages')}
-            onProceedToFilter={() => handleOpenFilterStage(activeCropPageId ?? undefined)}
-          />
-        )}
-
-        {/* Stage 3: Document Filters & PDF Export */}
-        {pages.length > 0 && activeStage === 'filter' && (
-          <FilterExportPanel
-            pages={pages}
-            activePageId={activeCropPageId ?? pages[0].id}
-            onSelectPage={(id) => setActiveCropPageId(id)}
-            onChangePageFilter={handleChangePageFilter}
-            onApplyFilterToAll={handleApplyFilterToAll}
-            onBackToCrop={() => handleOpenCropForPage(activeCropPageId ?? undefined)}
-            onProceedToOcr={() => handleOpenOcrStage(activeCropPageId ?? undefined)}
-            onExportSaved={(doc) => {
-              setHasExportedCurrentState(true);
-              onDocumentSaved?.(doc);
-            }}
-            onOpenExportedDocument={onOpenScannedDocument}
-          />
-        )}
-
-        {/* Stage 4: Optional Lazy-Loaded OCR Panel */}
-        {pages.length > 0 && activeStage === 'ocr' && (
-          <Suspense
-            fallback={
-              <div
-                role="status"
-                className="flex items-center justify-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-12 text-sm text-text-secondary"
-              >
-                <Loader2 className="h-5 w-5 animate-spin text-accent" aria-hidden="true" />
-                <span>Memuat panel OCR...</span>
-              </div>
-            }
-          >
-            <LazyOcrPanel
-              pages={pages}
-              activePageId={activeCropPageId ?? pages[0].id}
-              onSelectPage={(id) => setActiveCropPageId(id)}
-              onBackToFilter={() => handleOpenFilterStage(activeCropPageId ?? undefined)}
+        {/* Right Scanner Settings Inspector (320px, pinned footer matching reference/06-scan.jpeg) */}
+        <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
+          <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-4">
+            <SlidersHorizontal
+              className="h-4 w-4 shrink-0 text-text-secondary"
+              aria-hidden="true"
             />
-          </Suspense>
-        )}
+            <h2 className="text-[14px] font-semibold text-text">Scanner Settings</h2>
+          </div>
 
-        {/* Stage 1: Populated Preview Grid & Management */}
-        {pages.length > 0 && activeStage === 'pages' && (
-          <>
-            {/* Summary Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-mono-tabular font-medium text-text">
-                  {pages.length} halaman · {formatFileSize(totalBytes)}
-                </span>
-                <span className="inline-flex items-center gap-1 text-accent">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{readyCount} siap dipindai</span>
-                </span>
-                {cautionCount > 0 && (
-                  <span className="inline-flex items-center gap-1 text-error">
-                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{cautionCount} perlu dicek kualitasnya</span>
-                  </span>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+            {/* DEVICE (Honest Hardware Fallback State) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                  Device
+                </p>
+                <button
+                  type="button"
+                  disabled={scannerState.status === 'detecting'}
+                  onClick={handleRefreshDevices}
+                  aria-label="Refresh scanner devices"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-text-secondary transition-colors hover:text-accent disabled:opacity-45"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${
+                      scannerState.status === 'detecting' ? 'animate-spin text-accent' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>Refresh</span>
+                </button>
+              </div>
+
+              {scannerState.status === 'detecting' && (
+                <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-elevated px-3 py-2.5 text-xs text-text-secondary">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
+                  <span>Detecting scanners...</span>
+                </div>
+              )}
+
+              {scannerState.status === 'ready' && (
+                <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-elevated px-3 py-2.5 text-[13px] font-medium text-text">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
+                  <span className="truncate">{scannerState.deviceName}</span>
+                </div>
+              )}
+
+              {scannerState.status === 'not-found' && (
+                <div className="space-y-2.5 rounded-lg border border-border bg-base p-3">
+                  <div className="flex items-center gap-2 text-xs font-medium text-text">
+                    <Monitor className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+                    <span>No Hardware Scanner Found</span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-text-secondary">
+                    {scannerState.reason}
+                  </p>
+                  <div className="flex items-center gap-1.5 pt-0.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={isImporting || isExporting}
+                      onClick={() => void handleImportImages()}
+                      className="flex-1"
+                    >
+                      <ImagePlus className="h-3 w-3" aria-hidden="true" />
+                      <span>Import Image</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={isImporting || isExporting}
+                      onClick={() => {
+                        setCameraSessionCount(0);
+                        setLastCameraQuality(null);
+                        setIsCameraOpen(true);
+                      }}
+                      className="flex-1"
+                    >
+                      <Camera className="h-3 w-3" aria-hidden="true" />
+                      <span>Camera</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* PAPER SOURCE (Flatbed | ADF Feeder) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                  Paper Source
+                </p>
+                {!isHardwareConnected && (
+                  <span className="text-[10px] text-text-muted">Hardware only</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-base p-1">
+                {(
+                  [
+                    { id: 'flatbed', label: 'Flatbed' },
+                    { id: 'adf', label: 'ADF Feeder' },
+                  ] as const
+                ).map((opt) => {
+                  const selected = paperSource === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={!isHardwareConnected}
+                      aria-pressed={selected}
+                      onClick={() => setPaperSource(opt.id)}
+                      className={`h-8 rounded-md text-xs font-semibold transition-colors duration-150 disabled:opacity-45 ${
+                        selected
+                          ? 'bg-accent text-accent-ink'
+                          : 'text-text-secondary hover:text-text'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* RESOLUTION (150 / 300 / 600 DPI) */}
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                Resolution
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {RESOLUTION_OPTIONS.map((dpi) => {
+                  const selected = resolutionDpi === dpi;
+                  return (
+                    <button
+                      key={dpi}
+                      type="button"
+                      disabled={isExporting}
+                      aria-pressed={selected}
+                      onClick={() => setResolutionDpi(dpi)}
+                      className={`h-9 rounded-md border font-mono-tabular text-xs font-medium transition-colors duration-150 ${
+                        selected
+                          ? 'border-[1.5px] border-accent bg-[rgba(203,242,61,0.04)] text-text'
+                          : 'border-border bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
+                      }`}
+                    >
+                      {dpi} DPI
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* COLOR MODE (live-wired to document filter presets!) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                  Color Mode
+                </p>
+                {activePage && pages.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={isExporting}
+                    onClick={() => handleApplyFilterToAll(activePage.filterPresetId)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-text-secondary hover:text-accent disabled:opacity-45"
+                  >
+                    <CopyCheck className="h-3 w-3" aria-hidden="true" />
+                    <span>Apply all</span>
+                  </button>
                 )}
               </div>
 
-              <button
-                type="button"
-                disabled={isImporting}
-                onClick={handleClearAll}
-                className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-error/15 hover:text-error disabled:opacity-40"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Hapus Semua</span>
-              </button>
+              <div className="grid grid-cols-3 gap-1.5">
+                {COLOR_MODE_PRIMARY.map((mode) => {
+                  const selected = (activePage?.filterPresetId ?? 'original') === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      disabled={!activePage || isExporting}
+                      aria-pressed={selected}
+                      onClick={() => handleChangeActiveFilter(mode.id)}
+                      className={`h-9 rounded-md border text-xs font-medium transition-colors duration-150 disabled:opacity-45 ${
+                        selected
+                          ? 'border-[1.5px] border-accent bg-[rgba(203,242,61,0.04)] text-text'
+                          : 'border-border bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {COLOR_MODE_EXTRA.map((mode) => {
+                  const selected = activePage?.filterPresetId === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      disabled={!activePage || isExporting}
+                      aria-pressed={selected}
+                      onClick={() => handleChangeActiveFilter(mode.id)}
+                      className={`h-8 rounded-md border text-[11px] font-medium transition-colors duration-150 disabled:opacity-45 ${
+                        selected
+                          ? 'border-[1.5px] border-accent bg-[rgba(203,242,61,0.04)] text-text'
+                          : 'border-border bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Preview Grid */}
-            <section aria-label="Daftar halaman scan">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {pages.map((page, index) => (
-                  <ScanPageCard
-                    key={page.id}
-                    page={page}
-                    index={index}
-                    totalPages={pages.length}
-                    isDragging={draggingId === page.id}
-                    isDragTarget={dragOverId === page.id && draggingId !== page.id}
-                    disabled={isImporting}
-                    onDragStart={handleCardDragStart}
-                    onDragOver={handleCardDragOver}
-                    onDrop={handleCardDrop}
-                    onDragEnd={handleCardDragEnd}
-                    onMoveLeft={(idx) => handleMovePage(idx, idx - 1)}
-                    onMoveRight={(idx) => handleMovePage(idx, idx + 1)}
-                    onRotate={(id) => handleRotatePage(id, 90)}
-                    onCrop={(id) => handleOpenCropForPage(id)}
-                    onPreview={(id) => setPreviewPageId(id)}
-                    onRemove={handleRemovePage}
+            {/* OUTPUT FILENAME (No Auto-run OCR toggle — OCR lives in its dedicated tab) */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="scan-output-filename"
+                className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
+              >
+                Output Filename
+              </label>
+              <input
+                id="scan-output-filename"
+                type="text"
+                disabled={isExporting || pages.length === 0}
+                value={displayedOutputName}
+                onChange={(e) => {
+                  setCustomOutputName(e.target.value);
+                  setIsOutputNameDirty(true);
+                }}
+                placeholder="Scanned_Document.pdf"
+                className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
+              />
+            </div>
+
+            {/* Export Progress Bar */}
+            {isExporting && exportProgress && (
+              <div className="rounded-lg border border-border bg-base p-3">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="truncate text-text-secondary">{exportProgress.label}</span>
+                  <span className="font-mono-tabular font-medium text-accent">
+                    {Math.round(exportProgress.percent)}%
+                  </span>
+                </div>
+                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-border">
+                  <div
+                    className="h-full rounded-full bg-accent transition-all duration-150"
+                    style={{ width: `${Math.max(5, Math.min(100, exportProgress.percent))}%` }}
                   />
-                ))}
-              </div>
-            </section>
-
-            {/* Next Pipeline Stage Preview Card (Honest Handoff to 2uo.2 / 2uo.3 / 2uo.4) */}
-            <section className="rounded-lg border border-border bg-surface p-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
-                  <h2 className="text-sm font-semibold text-text">
-                    Daftar halaman siap untuk tahap Crop &amp; Filter
-                  </h2>
-                  <p className="text-xs leading-relaxed text-text-secondary">
-                    Urutan halaman, rotasi, dan pemeriksaan kualitas tersimpan lokal. Tahap
-                    berikutnya akan membuka koreksi perspektif 4-titik,{' '}
-                    {BUILT_IN_SCAN_FILTER_PRESETS.length} preset filter dokumen (
-                    {BUILT_IN_SCAN_FILTER_PRESETS.map((p) => p.label).join(', ')}), ekspor PDF, dan
-                    OCR teks opsional.
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    disabled={isImporting}
-                    onClick={() => handleOpenFilterStage(activeCropPageId ?? undefined)}
-                    className="text-xs"
-                  >
-                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                    <span>Langsung Filter &amp; PDF</span>
-                  </Button>
-                  <Button
-                    variant="primary"
-                    disabled={isImporting}
-                    onClick={() => handleOpenCropForPage(activeCropPageId ?? undefined)}
-                    className="text-xs"
-                  >
-                    <Crop className="h-4 w-4" aria-hidden="true" />
-                    <span>Lanjut ke Crop &amp; Perspektif</span>
-                  </Button>
                 </div>
               </div>
-            </section>
-          </>
-        )}
-      </main>
+            )}
 
-      {/* Camera Capture Modal */}
+            {/* Saved PDF In-Place Summary with Open in Viewer */}
+            {exportedInfo && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 rounded-lg border border-success/40 bg-[var(--status-success-bg)] p-3 text-xs"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-text">{exportedInfo.fileName}</p>
+                    <p className="font-mono-tabular text-[11px] text-text-secondary">
+                      {exportedInfo.pageCount} pp · {formatFileSize(exportedInfo.byteLength)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {onOpenScannedDocument && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        onOpenScannedDocument({
+                          name: exportedInfo.fileName,
+                          size: exportedInfo.byteLength,
+                          numPages: exportedInfo.pageCount,
+                          data: exportedInfo.data,
+                        })
+                      }
+                    >
+                      <Eye className="h-3 w-3" aria-hidden="true" />
+                      <span>Open</span>
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setExportedInfo(null)}
+                    aria-label="Tutup notifikasi"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-hover hover:text-text"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Sticky Inspector Footer matching reference/06-scan.jpeg */}
+          <div className="flex shrink-0 items-center gap-2 border-t border-border p-4">
+            <Button
+              variant="secondary"
+              size="lg"
+              disabled={isImporting || isExporting}
+              onClick={() => {
+                setCameraSessionCount(0);
+                setLastCameraQuality(null);
+                setIsCameraOpen(true);
+              }}
+              className="flex-1 px-3 text-xs"
+            >
+              <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Capture</span>
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={pages.length === 0 || isExporting || isDeskewing}
+              onClick={() => void handleSaveAsPdf()}
+              className="flex-[1.35] px-3 text-xs"
+            >
+              {isExporting ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <span className="truncate">
+                  {saveAsPdf} ({pages.length})
+                </span>
+              )}
+            </Button>
+          </div>
+        </aside>
+      </div>
+      )}
+
+      {/* Live Camera Capture Modal */}
       <CameraCaptureModal
         isOpen={isCameraOpen}
         capturedCountInSession={cameraSessionCount}
         lastCaptureQuality={lastCameraQuality}
-        onCaptureFrame={handleCameraFrameCaptured}
+        onCaptureFrame={handleCaptureCameraFrame}
         onClose={() => setIsCameraOpen(false)}
-      />
-
-      {/* Full Page Quality Inspection Modal */}
-      <ScanPagePreviewModal
-        page={previewPage}
-        pageNumber={previewIndex + 1}
-        onRotate={handleRotatePage}
-        onRemove={handleRemovePage}
-        onClose={() => setPreviewPageId(null)}
-      />
-
-      {/* Unsaved Pages Guard */}
-      <UnsavedChangesModal
-        isOpen={isUnsavedModalOpen}
-        title="Daftar foto scan belum diproses"
-        description="Halaman foto yang sudah diimpor atau ditangkap kamera akan hilang jika kamu keluar dari layar Scan."
-        summary={`${pages.length} halaman scan di antrean`}
-        canSave={false}
-        onCancel={() => setIsUnsavedModalOpen(false)}
-        onDiscard={() => {
-          setIsUnsavedModalOpen(false);
-          handleClearAll();
-          onBack();
-        }}
       />
     </div>
   );

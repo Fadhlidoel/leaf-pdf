@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -19,7 +20,6 @@ import {
   RotateCcw,
   RotateCw,
   ScanSearch,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { Button } from '../../components';
 import { getImageMimeType } from '../../services/pdf';
@@ -343,73 +343,86 @@ export function PerspectiveCropEditor({
   const showingResult = viewMode === 'result' && activePage.isCropped && activePage.croppedPreviewUrl;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.35fr_0.65fr]">
-      {/* Left/Center Interactive Canvas Stage */}
-      <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
-        {/* Stage Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-base text-text lg:flex-row">
+      {/* Left/Center Full Interactive Crop Canvas Stage (no vertical scroll needed) */}
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden px-6 py-5 sm:px-7">
+        {/* Top Stage Header */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-text" title={activePage.name}>
-              Hal {activeIndex + 1} · {activePage.name}
-            </p>
-            <p className="text-xs text-text-secondary">
-              {showingResult
-                ? 'Pratinjau hasil koreksi perspektif (lurus & proporsional)'
-                : 'Seret 4 titik sudut lime ke ujung dokumen, atau gunakan tombol panah keyboard'}
+            <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
+              Crop &amp; Perspective
+            </h1>
+            <p className="mt-0.5 truncate text-[12px] text-text-secondary" title={activePage.name}>
+              Page {activeIndex + 1} of {pages.length} · {activePage.name}
             </p>
           </div>
 
-          {activePage.isCropped && (
-            <div
-              role="tablist"
-              aria-label="Mode tampilan crop"
-              className="grid shrink-0 grid-cols-2 rounded-md border border-border bg-base p-0.5 text-xs"
+          <div className="flex shrink-0 items-center gap-2">
+            {activePage.isCropped && (
+              <div
+                role="tablist"
+                aria-label="Mode tampilan crop"
+                className="inline-flex items-center rounded-md border border-border bg-surface p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={!showingResult}
+                  onClick={() => setViewMode('edit')}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-[5px] px-3 font-semibold transition-colors ${
+                    !showingResult
+                      ? 'bg-accent text-accent-ink'
+                      : 'text-text-secondary hover:bg-hover hover:text-text'
+                  }`}
+                >
+                  <Crop className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>4 Sudut</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={Boolean(showingResult)}
+                  onClick={() => setViewMode('result')}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-[5px] px-3 font-semibold transition-colors ${
+                    showingResult
+                      ? 'bg-accent text-accent-ink'
+                      : 'text-text-secondary hover:bg-hover hover:text-text'
+                  }`}
+                >
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Hasil Lurus</span>
+                </button>
+              </div>
+            )}
+
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={isBusy}
+              onClick={onBackToPages}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!showingResult}
-                onClick={() => setViewMode('edit')}
-                className={`inline-flex min-h-[30px] items-center gap-1 rounded-sm px-2.5 font-medium transition-colors ${
-                  !showingResult
-                    ? 'bg-surface-elevated text-accent'
-                    : 'text-text-secondary hover:text-text'
-                }`}
-              >
-                <Crop className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>4 Sudut</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={Boolean(showingResult)}
-                onClick={() => setViewMode('result')}
-                className={`inline-flex min-h-[30px] items-center gap-1 rounded-sm px-2.5 font-medium transition-colors ${
-                  showingResult
-                    ? 'bg-surface-elevated text-accent'
-                    : 'text-text-secondary hover:text-text'
-                }`}
-              >
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Hasil Lurus</span>
-              </button>
-            </div>
-          )}
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Kembali ke Scan</span>
+            </Button>
+          </div>
         </div>
 
-        {/* Interactive Stage Box */}
-        <div className="relative flex min-h-[340px] items-center justify-center overflow-hidden rounded-lg border border-border bg-base p-4 sm:min-h-[460px] sm:p-6">
+        {/* Dedicated Full-Height Image Canvas Stage (separated completely from settings) */}
+        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface/55 p-5">
           {showingResult ? (
             <img
               src={activePage.croppedPreviewUrl}
               alt={`Hasil koreksi perspektif halaman ${activeIndex + 1}`}
-              className="max-h-[60vh] max-w-full rounded-sm object-contain shadow-floating"
+              className="max-h-full max-w-full rounded-[2px] border border-border bg-white object-contain shadow-[var(--shadow-paper)]"
             />
           ) : (
-            <div ref={stageBoxRef} className="relative inline-block max-w-full select-none">
+            <div
+              ref={stageBoxRef}
+              className="relative inline-flex max-h-full max-w-full select-none items-center justify-center"
+            >
               <canvas
                 ref={canvasRef}
-                className="block max-h-[60vh] max-w-full rounded-sm"
+                className="block max-h-[calc(100vh-250px)] max-w-full rounded-[2px] shadow-[var(--shadow-paper)]"
               />
 
               {/* SVG Quad Mask & Grid Overlay */}
@@ -421,7 +434,7 @@ export function PerspectiveCropEditor({
               >
                 <path
                   d={svgPoints.maskPath}
-                  fill="rgba(17, 19, 21, 0.62)"
+                  fill="rgba(14, 15, 17, 0.65)"
                   fillRule="evenodd"
                 />
 
@@ -492,20 +505,20 @@ export function PerspectiveCropEditor({
           )}
         </div>
 
-        {/* Page Strip / Prev-Next Bar */}
+        {/* Compact Page Strip when multiple pages are captured */}
         {pages.length > 1 && (
-          <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
+          <div className="flex shrink-0 items-center justify-between gap-2">
             <button
               type="button"
               disabled={isBusy || activeIndex === 0}
               onClick={() => handleSwitchPage(pages[activeIndex - 1].id)}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-border bg-base px-2.5 text-xs text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-elevated px-2.5 text-xs text-text-secondary transition-colors hover:bg-hover hover:text-text disabled:opacity-40"
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Sebelumnya</span>
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Prev</span>
             </button>
 
-            <div className="flex items-center gap-1 overflow-x-auto py-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
               {pages.map((page, index) => {
                 const isActive = page.id === activePage.id;
                 return (
@@ -515,10 +528,10 @@ export function PerspectiveCropEditor({
                     disabled={isBusy}
                     onClick={() => handleSwitchPage(page.id)}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`inline-flex h-8 min-w-[34px] items-center justify-center gap-1 rounded-md border px-2 font-mono-tabular text-xs font-medium transition-colors ${
+                    className={`inline-flex h-8 min-w-[36px] items-center justify-center gap-1 rounded-md border px-2 font-mono-tabular text-xs font-medium transition-colors ${
                       isActive
-                        ? 'border-accent bg-surface-elevated text-accent'
-                        : 'border-border bg-base text-text-secondary hover:bg-surface-elevated hover:text-text'
+                        ? 'border-[1.5px] border-accent bg-[var(--accent-soft)] text-accent'
+                        : 'border-border bg-surface-elevated text-text-secondary hover:bg-hover hover:text-text'
                     }`}
                   >
                     <span>{index + 1}</span>
@@ -534,29 +547,32 @@ export function PerspectiveCropEditor({
               type="button"
               disabled={isBusy || activeIndex === pages.length - 1}
               onClick={() => handleSwitchPage(pages[activeIndex + 1].id)}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-border bg-base px-2.5 text-xs text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-elevated px-2.5 text-xs text-text-secondary transition-colors hover:bg-hover hover:text-text disabled:opacity-40"
             >
-              <span>Berikutnya</span>
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              <span>Next</span>
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
       </section>
 
-      {/* Right Control Sidebar */}
-      <aside className="flex flex-col gap-4">
-        <div className="space-y-4 rounded-lg border border-border bg-surface p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-text">Koreksi Perspektif</h2>
-            <span className="font-mono-tabular text-xs text-text-secondary">
-              {croppedCount}/{pages.length} diluruskan
-            </span>
+      {/* Right Full-Height Crop Settings Inspector (320px matching Scanner Settings panel) */}
+      <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-5 py-4">
+          <div className="flex items-center gap-2">
+            <Crop className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+            <h2 className="text-[14px] font-semibold text-text">Crop Settings</h2>
           </div>
+          <span className="font-mono-tabular text-[11px] text-text-muted">
+            {croppedCount}/{pages.length} cropped
+          </span>
+        </div>
 
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           {!isQuadValid && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-md border border-error/40 bg-error/10 p-3 text-xs text-error"
+              className="flex items-start gap-2 rounded-lg border border-error/40 bg-[var(--status-error-bg)] p-3 text-xs text-error"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
@@ -569,101 +585,111 @@ export function PerspectiveCropEditor({
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-md border border-error/40 bg-error/10 p-3 text-xs text-error"
+              className="flex items-start gap-2 rounded-lg border border-error/40 bg-[var(--status-error-bg)] p-3 text-xs text-error"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{errorMessage}</span>
             </div>
           )}
 
-          {/* Quick Quad Tools */}
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="secondary"
-              disabled={isBusy}
-              onClick={() => void handleAutoDetect()}
-              className="text-xs"
-            >
-              {isDetecting ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  <span>Mendeteksi...</span>
-                </>
-              ) : (
-                <>
-                  <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Deteksi Sudut</span>
-                </>
-              )}
-            </Button>
-
-            <Button
-              variant="secondary"
-              disabled={isBusy}
-              onClick={() => {
-                setErrorMessage(null);
-                onUpdateQuad(activePage.id, createDefaultScanQuad());
-                setViewMode('edit');
-              }}
-              className="text-xs"
-            >
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Reset Penuh</span>
-            </Button>
-          </div>
-
-          {/* Orientation Controls */}
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="secondary"
-              disabled={isBusy}
-              onClick={() => {
-                onRotatePage(activePage.id, -90);
-                setViewMode('edit');
-              }}
-              className="text-xs"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Putar Kiri</span>
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={isBusy}
-              onClick={() => {
-                onRotatePage(activePage.id, 90);
-                setViewMode('edit');
-              }}
-              className="text-xs"
-            >
-              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Putar Kanan</span>
-            </Button>
-          </div>
-
-          {/* Primary Apply Action */}
-          <div className="space-y-2 border-t border-border pt-3">
-            <Button
-              variant="primary"
-              disabled={isBusy || !isQuadValid}
-              onClick={() => void handleApplyPerspective()}
-              className="w-full"
-            >
-              {isWarping ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>Meluruskan dokumen...</span>
-                </>
-              ) : (
-                <>
-                  <Crop className="h-4 w-4" aria-hidden="true" />
-                  <span>{activePage.isCropped ? 'Terapkan Ulang Perspektif' : 'Terapkan Perspektif'}</span>
-                </>
-              )}
-            </Button>
-
-            {activePage.isCropped && (
+          {/* Quick Corner Detection */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+              Corner Detection
+            </p>
+            <div className="grid grid-cols-2 gap-2">
               <Button
                 variant="secondary"
+                size="md"
+                disabled={isBusy}
+                onClick={() => void handleAutoDetect()}
+                className="px-2.5 text-xs"
+              >
+                {isDetecting ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
+                    <span>Detecting...</span>
+                  </>
+                ) : (
+                  <>
+                    <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Auto-Detect</span>
+                  </>
+                )}
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={isBusy}
+                onClick={() => {
+                  setErrorMessage(null);
+                  onUpdateQuad(activePage.id, createDefaultScanQuad());
+                  setViewMode('edit');
+                }}
+                className="px-2.5 text-xs"
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Full Frame</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Orientation */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
+              Orientation
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={isBusy}
+                onClick={() => {
+                  onRotatePage(activePage.id, -90);
+                  setViewMode('edit');
+                }}
+                className="px-2.5 text-xs"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Rotate Left</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={isBusy}
+                onClick={() => {
+                  onRotatePage(activePage.id, 90);
+                  setViewMode('edit');
+                }}
+                className="px-2.5 text-xs"
+              >
+                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Rotate Right</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Rectified Output Info */}
+          {activePage.isCropped && activePage.croppedWidth && activePage.croppedHeight && (
+            <div className="space-y-2.5">
+              <div
+                role="status"
+                className="space-y-1 rounded-lg border border-success/40 bg-[var(--status-success-bg)] p-3 text-xs"
+              >
+                <div className="flex items-center gap-1.5 font-medium text-success">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Perspective Applied</span>
+                </div>
+                <p className="font-mono-tabular text-[11px] text-text-secondary">
+                  {activePage.croppedWidth} × {activePage.croppedHeight} px ·{' '}
+                  {formatFileSize(activePage.croppedSize ?? 0)}
+                </p>
+              </div>
+
+              <Button
+                variant="secondary"
+                size="md"
                 disabled={isBusy}
                 onClick={() => {
                   onResetCrop(activePage.id);
@@ -671,49 +697,51 @@ export function PerspectiveCropEditor({
                 }}
                 className="w-full text-xs"
               >
-                <span>Kembali ke Foto Asli</span>
+                Reset to Original Photo
               </Button>
-            )}
-          </div>
-
-          {/* Rectified Output Summary */}
-          {activePage.isCropped && activePage.croppedWidth && activePage.croppedHeight && (
-            <div
-              role="status"
-              className="space-y-1.5 rounded-md border border-accent/40 bg-accent/10 p-3 text-xs"
-            >
-              <div className="flex items-center gap-1.5 font-medium text-accent">
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Perspektif diterapkan</span>
-              </div>
-              <p className="font-mono-tabular text-text-secondary">
-                Output lurus: {activePage.croppedWidth}×{activePage.croppedHeight} px ·{' '}
-                {formatFileSize(activePage.croppedSize ?? 0)}
-              </p>
             </div>
           )}
+
+          {/* Subtle Keyboard Hint Card */}
+          <div className="rounded-lg border border-border bg-base p-3.5 text-[11px] leading-relaxed text-text-secondary">
+            <p className="font-semibold uppercase tracking-[0.06em] text-text-muted">Tips</p>
+            <p className="mt-1.5">
+              Seret 4 titik sudut lime ke ujung dokumen. Gunakan tombol panah keyboard untuk
+              menggeser presisi (±0.5%), atau tahan <kbd className="font-mono-tabular text-text">Shift</kbd> untuk langkah lebih cepat (±2%).
+            </p>
+          </div>
         </div>
 
-        {/* Navigation Handoff Card */}
-        <div className="space-y-2.5 rounded-lg border border-border bg-surface p-4 text-xs">
-          <p className="text-text-secondary leading-relaxed">
-            Setiap halaman yang sudah diluruskan akan langsung digunakan oleh tahap Filter Dokumen
-            &amp; Ekspor PDF berikutnya tanpa mengubah foto asli.
-          </p>
-          <div className="flex flex-col gap-2">
-            <Button
-              variant="secondary"
-              disabled={isBusy}
-              onClick={onProceedToFilter}
-              className="w-full border-accent/50 text-xs text-accent hover:bg-surface-elevated"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Lanjut ke Filter &amp; Ekspor PDF</span>
-            </Button>
-            <Button variant="secondary" disabled={isBusy} onClick={onBackToPages} className="w-full text-xs">
-              <span>Kembali ke Daftar Halaman</span>
-            </Button>
-          </div>
+        {/* Sticky Full-Height Footer matching Scanner Settings */}
+        <div className="flex shrink-0 items-center gap-2 border-t border-border p-4">
+          <Button
+            variant="secondary"
+            size="lg"
+            disabled={isBusy}
+            onClick={onProceedToFilter}
+            className="flex-1 px-3 text-xs"
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={isBusy || !isQuadValid}
+            onClick={() => void handleApplyPerspective()}
+            className="flex-[1.35] px-3 text-xs"
+          >
+            {isWarping ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Applying...</span>
+              </>
+            ) : (
+              <>
+                <Crop className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{activePage.isCropped ? 'Re-Apply Crop' : 'Apply Crop'}</span>
+              </>
+            )}
+          </Button>
         </div>
       </aside>
     </div>

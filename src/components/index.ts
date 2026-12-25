@@ -20,6 +20,7 @@ export { UnlockPdfModal, type UnlockedPdfPayload } from './UnlockPdfModal.tsx';
 export { UnsavedChangesModal } from './UnsavedChangesModal.tsx';
 export { BottomStatusBar } from './shell/BottomStatusBar.tsx';
 export { ConfirmCloseTabModal } from './shell/ConfirmCloseTabModal.tsx';
+export { ToolAppHeader } from './shell/ToolAppHeader.tsx';
 export { TopTabBar } from './shell/TopTabBar.tsx';
 export type {
   ShellTabDescriptor,
