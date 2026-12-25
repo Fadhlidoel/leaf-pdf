@@ -27,6 +27,7 @@ interface WorkspaceFeatureBarProps {
   totalMatches: number;
   activeMatchIndex: number;
   onSelectFeature: (mode: WorkspaceFeatureMode) => void;
+  onOpenCompress: () => void;
   onOpenConvert: () => void;
   onOpenMergeSplit: () => void;
   onSearchQueryChange: (value: string) => void;
@@ -47,6 +48,7 @@ export function WorkspaceFeatureBar({
   totalMatches,
   activeMatchIndex,
   onSelectFeature,
+  onOpenCompress,
   onOpenConvert,
   onOpenMergeSplit,
   onSearchQueryChange,
@@ -105,18 +107,13 @@ export function WorkspaceFeatureBar({
           <span>Lihat</span>
         </button>
 
-        {/* TODO: implementasi Kompres PDF lokal */}
         <button
           type="button"
-          disabled
-          title="Kompres PDF (Segera hadir)"
-          className={`${baseFeatureBtn} text-text-secondary`}
+          onClick={onOpenCompress}
+          className={`${baseFeatureBtn} text-text-secondary hover:bg-surface-elevated hover:text-text active:bg-base`}
         >
           <Minimize2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Kompres</span>
-          <span className="hidden rounded-md border border-border bg-base px-1 py-0.5 text-xs text-text-secondary xl:inline">
-            Segera
-          </span>
         </button>
 
         <button

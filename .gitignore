@@ -34,3 +34,6 @@ samples/
 *.njsproj
 *.sln
 *.sw?
+
+# Skills file
+.agents/skills/ui-ux-pro-max/

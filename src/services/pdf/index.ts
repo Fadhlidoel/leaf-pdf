@@ -10,6 +10,15 @@ export {
   mapVisualRectToPdf,
 } from './annotate.ts';
 export {
+  buildSuggestedCompressedFileName,
+  COMPRESSION_PRESET_LIST,
+  COMPRESSION_PRESETS,
+  compressPdfDocument,
+  computeCompressionSavings,
+  estimatePdfCompression,
+  pickSamplePageNumbers,
+} from './compress.ts';
+export {
   buildPdfImagesZipFileName,
   buildPdfPageImageFileName,
   buildSuggestedImagePdfFileName,
@@ -101,6 +110,13 @@ export type {
   SinglePageSplitFile,
   SplitPdfSource,
 } from './split.ts';
+export type {
+  CompressionEstimate,
+  CompressionPreset,
+  CompressionPresetId,
+  CompressionProgress,
+  CompressPdfResult,
+} from './compress.ts';
 export type {
   ImageToPdfMargin,
   ImageToPdfOptions,

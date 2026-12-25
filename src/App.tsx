@@ -4,6 +4,7 @@ import { inspectPdfBytes, validatePdfFile } from './services/pdf';
 import { recordRecentFile } from './services/recentFiles';
 import { loadAppSettings, saveAppSettings, type AppSettings } from './services/settings';
 import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './features/home';
+import { CompressView } from './features/compress';
 import { ConvertView, type ConvertDirection } from './features/convert';
 import { MergeView } from './features/merge';
 import { SplitView } from './features/split';
@@ -24,6 +25,7 @@ interface WorkspaceTab {
 type ActiveRoute =
   | { type: 'home' }
   | { type: 'workspace' }
+  | { type: 'compress'; initialDocument?: OpenedPdfDocument | null }
   | { type: 'merge' }
   | { type: 'split' }
   | { type: 'convert'; direction: ConvertDirection };
@@ -227,6 +229,9 @@ function App() {
                   initialZoomMode={settings.defaultZoomMode}
                   onClose={() => forceCloseTab(tab.id)}
                   onOpenAnother={() => void handleOpenNewTab()}
+                  onOpenCompress={() =>
+                    setRoute({ type: 'compress', initialDocument: tab.document })
+                  }
                   onOpenConvert={() => setRoute({ type: 'convert', direction: 'image-to-pdf' })}
                   onOpenMergeSplit={() => setRoute({ type: 'merge' })}
                   onDirtyChange={(dirty) => handleTabDirtyChange(tab.id, dirty)}
@@ -238,6 +243,17 @@ function App() {
             );
           })}
         </div>
+      )}
+
+      {route.type === 'compress' && (
+        <CompressView
+          initialDocument={route.initialDocument ?? null}
+          onBack={() =>
+            setRoute(tabs.length > 0 ? { type: 'workspace' } : { type: 'home' })
+          }
+          onOpenCompressedDocument={(doc) => openDocumentInTab(doc, 'view')}
+          onDocumentSaved={persistRecentDocument}
+        />
       )}
 
       {route.type === 'merge' && (
@@ -279,6 +295,7 @@ function App() {
           }
           onUpdateSettings={handleUpdateSettings}
           onOpenDocument={openDocumentInTab}
+          onOpenCompress={() => setRoute({ type: 'compress' })}
           onOpenMerge={() => setRoute({ type: 'merge' })}
           onOpenSplit={() => setRoute({ type: 'split' })}
           onOpenConvert={(direction = 'image-to-pdf') =>

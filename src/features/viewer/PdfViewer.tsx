@@ -84,6 +84,7 @@ interface PdfViewerProps {
   initialZoomMode?: ZoomMode;
   onClose: () => void;
   onOpenAnother: () => void;
+  onOpenCompress?: () => void;
   onOpenConvert?: () => void;
   onOpenMergeSplit?: () => void;
   onDirtyChange?: (isDirty: boolean) => void;
@@ -244,6 +245,7 @@ export function PdfViewer({
   initialZoomMode = 'fit-width',
   onClose,
   onOpenAnother,
+  onOpenCompress,
   onOpenConvert,
   onOpenMergeSplit,
   onDirtyChange,
@@ -1604,6 +1606,7 @@ export function PdfViewer({
         totalMatches={searchMatches.length}
         activeMatchIndex={activeMatchIndex}
         onSelectFeature={handleSelectFeature}
+        onOpenCompress={() => onOpenCompress?.()}
         onOpenConvert={() => onOpenConvert?.()}
         onOpenMergeSplit={() => onOpenMergeSplit?.()}
         onSearchQueryChange={handleSearchQueryChange}

@@ -41,6 +41,7 @@ interface HomeViewProps {
   onReturnToWorkspace?: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenDocument: (doc: OpenedPdfDocument, mode?: ViewerLaunchMode) => void;
+  onOpenCompress: () => void;
   onOpenMerge: () => void;
   onOpenSplit: () => void;
   onOpenConvert: (direction?: ConvertDirection) => void;
@@ -75,12 +76,11 @@ const HOME_TOOLS: ToolCardItem[] = [
     available: true,
   },
   {
-    // TODO: implementasi Kompres PDF lokal
     id: 'compress',
     label: 'Kompres PDF',
-    description: 'Kecilkan ukuran file PDF.',
+    description: 'Kecilkan ukuran file PDF dengan preset kualitas.',
     icon: Minimize2,
-    available: false,
+    available: true,
   },
   {
     id: 'convert',
@@ -118,6 +118,7 @@ export function HomeView({
   onReturnToWorkspace,
   onUpdateSettings,
   onOpenDocument,
+  onOpenCompress,
   onOpenMerge,
   onOpenSplit,
   onOpenConvert,
@@ -348,6 +349,16 @@ export function HomeView({
         },
       },
       {
+        id: 'home-compress-pdf',
+        label: 'Kompres ukuran file PDF',
+        group: 'Alat PDF',
+        keywords: ['compress', 'kompres', 'kecilkan', 'ukuran', 'optimasi', 'ringan', 'seimbang', 'kuat'],
+        icon: Minimize2,
+        onSelect: () => {
+          onOpenCompress();
+        },
+      },
+      {
         id: 'home-merge-pdf',
         label: 'Gabung beberapa file PDF',
         group: 'Alat PDF',
@@ -388,7 +399,7 @@ export function HomeView({
         },
       },
     ],
-    [handlePickFile, onOpenConvert, onOpenMerge, onOpenSplit],
+    [handlePickFile, onOpenCompress, onOpenConvert, onOpenMerge, onOpenSplit],
   );
 
   function handleDragEnter(event: DragEvent<HTMLDivElement>) {
@@ -466,6 +477,8 @@ export function HomeView({
         onOpenMerge();
         break;
       case 'compress':
+        onOpenCompress();
+        break;
       case 'scan':
         break;
     }
