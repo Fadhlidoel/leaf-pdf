@@ -1,8 +1,3 @@
-import { inspectPdfBytes } from './inspect.ts';
-import { createSamplePdf } from './sample.ts';
-import { PDF_WORKER_SRC } from './worker.ts';
-import type { PdfSmokeResult } from './types.ts';
-
 export {
   exportAnnotatedPdf,
   hexToPdfRgb,
@@ -125,7 +120,7 @@ export type {
   RunPdfExportOptions,
   RunPdfExportResult,
 } from './exportPipeline.ts';
-export type { PdfDocumentInfo, PdfSmokeResult } from './types.ts';
+export type { PdfDocumentInfo } from './types.ts';
 export type { MergePageSpec, MergePdfResult, MergePdfSource } from './merge.ts';
 export type {
   OrganizedPageSpec,
@@ -176,17 +171,3 @@ export type {
   WatermarkTargetPagesResult,
 } from './watermark.ts';
 export type { ZipEntryInput } from './zip.ts';
-
-/**
- * End-to-end smoke loader: creates a sample PDF via pdf-lib and parses it via pdfjs-dist.
- */
-export async function runPdfSmokeTest(): Promise<PdfSmokeResult> {
-  const bytes = await createSamplePdf('Leaf PDF Smoke Test');
-  const info = await inspectPdfBytes(bytes);
-
-  return {
-    ...info,
-    byteLength: bytes.byteLength,
-    workerSrc: PDF_WORKER_SRC,
-  };
-}

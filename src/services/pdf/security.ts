@@ -1,6 +1,9 @@
-import createQpdfModule from '@neslinesli93/qpdf-wasm';
-import qpdfWasmUrl from '@neslinesli93/qpdf-wasm/dist/qpdf.wasm?url';
 import { hasPdfSignature } from './validate.ts';
+import type {
+  QpdfWorkerErrorResponse,
+  QpdfWorkerRequest,
+  QpdfWorkerResponse,
+} from './qpdf.worker.ts';
 
 export interface PdfEncryptionPermissions {
   allowPrinting: boolean;
@@ -61,11 +64,60 @@ const DEFAULT_PERMISSIONS: PdfEncryptionPermissions = {
   allowModifying: false,
 };
 
-async function runQpdfCommand(
+async function runQpdfInWorker(
+  input: Uint8Array,
+  args: string[],
+): Promise<{ exitCode: number; output: Uint8Array | null; stderr: string[] }> {
+  const worker = new Worker(new URL('./qpdf.worker.ts', import.meta.url), {
+    type: 'module',
+  });
+
+  const copy = new Uint8Array(input.byteLength);
+  copy.set(input);
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      worker.terminate();
+    };
+
+    worker.onmessage = (
+      event: MessageEvent<QpdfWorkerResponse | QpdfWorkerErrorResponse>,
+    ) => {
+      cleanup();
+      const payload = event.data;
+      if (!payload.ok) {
+        reject(new Error(payload.error));
+        return;
+      }
+      resolve({
+        exitCode: payload.exitCode,
+        output: payload.output ? new Uint8Array(payload.output) : null,
+        stderr: payload.stderr,
+      });
+    };
+
+    worker.onerror = (event) => {
+      cleanup();
+      reject(new Error(event.message || 'Gagal menjalankan qpdf-wasm di Web Worker.'));
+    };
+
+    const request: QpdfWorkerRequest = {
+      input: copy.buffer,
+      args,
+    };
+    worker.postMessage(request, [copy.buffer]);
+  });
+}
+
+async function runQpdfInProcess(
   input: Uint8Array,
   args: string[],
 ): Promise<{ exitCode: number; output: Uint8Array | null; stderr: string[] }> {
   const stderr: string[] = [];
+  const [{ default: createQpdfModule }, { default: qpdfWasmUrl }] = await Promise.all([
+    import('@neslinesli93/qpdf-wasm'),
+    import('@neslinesli93/qpdf-wasm/dist/qpdf.wasm?url'),
+  ]);
   const factory = createQpdfModule as unknown as RawQpdfFactory;
 
   const instance = await factory({
@@ -120,6 +172,16 @@ async function runQpdfCommand(
   }
 
   return { exitCode, output, stderr };
+}
+
+async function runQpdfCommand(
+  input: Uint8Array,
+  args: string[],
+): Promise<{ exitCode: number; output: Uint8Array | null; stderr: string[] }> {
+  if (typeof Worker !== 'undefined') {
+    return runQpdfInWorker(input, args);
+  }
+  return runQpdfInProcess(input, args);
 }
 
 /**

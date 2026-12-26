@@ -25,6 +25,12 @@ dist-ssr
 samples/
 reference/
 
+# Synced offline OCR runtime & language packs (regenerate via pnpm ocr:sync-assets)
+public/ocr/
+
+# Tauri v2 Rust build artifacts
+src-tauri/target/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

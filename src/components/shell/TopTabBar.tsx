@@ -178,6 +178,16 @@ export function TopTabBar({
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           )}
         </button>
+
+        {/* Frameless window drag handle in Tauri desktop runtime */}
+        {showWindowControls && (
+          <div
+            data-tauri-drag-region
+            onDoubleClick={onWindowMaximize}
+            className="min-w-[32px] flex-1"
+            aria-hidden="true"
+          />
+        )}
       </div>
 
       {/* Native OS window controls — rendered ONLY in Tauri desktop runtime */}

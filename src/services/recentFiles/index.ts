@@ -2,6 +2,7 @@ export {
   clearRecentFiles,
   getRecentFileData,
   listRecentFiles,
+  openRecentFileBytes,
   recordRecentFile,
   removeRecentFile,
 } from './recentFilesService.ts';

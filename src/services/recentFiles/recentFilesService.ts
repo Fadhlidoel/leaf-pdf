@@ -1,3 +1,4 @@
+import { fileService } from '../file/index.ts';
 import type { RecentFileEntry, RecordRecentFileInput } from './types.ts';
 
 const DB_NAME = 'leafpdf-local';
@@ -33,19 +34,27 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-function buildEntryId(name: string): string {
+function buildEntryId(name: string, filePath?: string): string {
+  if (filePath && filePath.trim().length > 0) {
+    return `path:${filePath.trim().toLowerCase()}`;
+  }
   return name.trim().toLowerCase();
 }
 
 function toPublicEntry(record: StoredRecentFileRecord): RecentFileEntry {
+  const resolvedFilePath = record.filePath ?? record.path;
   return {
     id: record.id,
     name: record.name,
     size: record.size,
     numPages: record.numPages,
     lastOpenedAt: record.lastOpenedAt,
-    hasLocalCopy: Boolean(record.hasLocalCopy && record.data && record.data.byteLength > 0),
-    path: record.path,
+    hasLocalCopy: Boolean(
+      (record.hasLocalCopy && record.data && record.data.byteLength > 0) ||
+        (fileService.supportsNativePaths && resolvedFilePath),
+    ),
+    filePath: resolvedFilePath,
+    path: record.path ?? resolvedFilePath,
     location: record.location,
   };
 }
@@ -78,8 +87,12 @@ export async function recordRecentFile(
 ): Promise<void> {
   const db = await openDatabase();
   try {
-    const id = buildEntryId(input.name);
+    const resolvedFilePath = input.filePath ?? input.path;
+    const id = buildEntryId(input.name, fileService.supportsNativePaths ? resolvedFilePath : undefined);
+    // On desktop (Tauri v2), avoid duplicating multi-MB PDFs into IndexedDB when native filePath exists
+    const skipIndexedDbBytes = Boolean(fileService.supportsNativePaths && resolvedFilePath);
     const shouldCacheBytes =
+      !skipIndexedDbBytes &&
       storeLocalCopy &&
       input.data !== undefined &&
       input.data.byteLength > 0 &&
@@ -92,7 +105,8 @@ export async function recordRecentFile(
       numPages: input.numPages,
       lastOpenedAt: Date.now(),
       hasLocalCopy: shouldCacheBytes,
-      path: input.path,
+      filePath: resolvedFilePath,
+      path: input.path ?? resolvedFilePath,
       location: input.location,
       data: shouldCacheBytes && input.data ? new Uint8Array(input.data) : undefined,
     };
@@ -141,6 +155,20 @@ export async function getRecentFileData(id: string): Promise<Uint8Array | null> 
   } finally {
     db.close();
   }
+}
+
+/**
+ * Resolves bytes for a recent file entry:
+ * - On desktop (Tauri v2) with native filePath, reads directly from disk without IndexedDB duplication.
+ * - On browser web fallback, loads cached bytes from IndexedDB.
+ */
+export async function openRecentFileBytes(entry: RecentFileEntry): Promise<Uint8Array | null> {
+  const nativePath = entry.filePath ?? entry.path;
+  if (fileService.supportsNativePaths && nativePath && fileService.readFileByPath) {
+    const opened = await fileService.readFileByPath(nativePath);
+    return opened.data;
+  }
+  return getRecentFileData(entry.id);
 }
 
 export async function removeRecentFile(id: string): Promise<void> {

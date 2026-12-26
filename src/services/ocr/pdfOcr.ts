@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import type { Worker as TesseractWorker } from 'tesseract.js';
 import { openPdfDocument } from '../pdf';
 import type { OcrLanguageCode } from '../scan';
+import { createOfflineTesseractWorker } from './ocrAssets.ts';
 
 export type PdfOcrOutputMode = 'searchable-pdf' | 'text';
 
@@ -133,8 +134,8 @@ export async function runPdfOcr(
 
     let worker = options.sharedWorker;
     if (!worker) {
-      const { createWorker } = await import('tesseract.js');
-      worker = await createWorker(options.language);
+      const created = await createOfflineTesseractWorker(options.language);
+      worker = created.worker;
       ownedWorker = worker;
     }
 

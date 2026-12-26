@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   AlertCircle,
   ArrowLeftRight,
@@ -22,8 +22,6 @@ import {
 import {
   Button,
   CommandPalette,
-  ProtectPdfModal,
-  UnlockPdfModal,
   useToast,
   type CommandItem,
 } from '../../components';
@@ -33,11 +31,18 @@ import {
   resolveBrowserFileLocation,
   type OpenedFile,
 } from '../../services/file';
-import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from '../../services/pdf';
+import { validatePdfFile } from '../../services/pdf/validate.ts';
+
+const ProtectPdfModal = lazy(() =>
+  import('../../components/ProtectPdfModal.tsx').then((m) => ({ default: m.ProtectPdfModal })),
+);
+const UnlockPdfModal = lazy(() =>
+  import('../../components/UnlockPdfModal.tsx').then((m) => ({ default: m.UnlockPdfModal })),
+);
 import {
   clearRecentFiles,
-  getRecentFileData,
   listRecentFiles,
+  openRecentFileBytes,
   removeRecentFile,
   type RecentFileEntry,
 } from '../../services/recentFiles';
@@ -214,6 +219,7 @@ export function HomeView({
       }
 
       try {
+        const { inspectPdfBytes } = await import('../../services/pdf/inspect.ts');
         const info = await inspectPdfBytes(file.data);
         setOpenState({ status: 'idle' });
         onOpenDocument(
@@ -222,13 +228,15 @@ export function HomeView({
             size: file.size,
             numPages: info.numPages,
             title: info.title,
-            path: file.path,
+            filePath: file.filePath ?? file.path,
+            path: file.path ?? file.filePath,
             location: file.location,
             data: file.data,
           },
           launchMode,
         );
       } catch (error) {
+        const { isPdfPasswordError } = await import('../../services/pdf/inspect.ts');
         if (isPdfPasswordError(error)) {
           setOpenState({ status: 'idle' });
           setPendingUnlockFile({ file, launchMode });
@@ -279,7 +287,7 @@ export function HomeView({
       });
 
       try {
-        const data = await getRecentFileData(entry.id);
+        const data = await openRecentFileBytes(entry);
         if (!data) {
           setFailedRecentErrors((prev) => ({
             ...prev,
@@ -288,6 +296,7 @@ export function HomeView({
           return;
         }
 
+        const { inspectPdfBytes } = await import('../../services/pdf/inspect.ts');
         const info = await inspectPdfBytes(data);
         onOpenDocument(
           {
@@ -295,7 +304,8 @@ export function HomeView({
             size: data.byteLength,
             numPages: info.numPages,
             title: info.title,
-            path: entry.path,
+            filePath: entry.filePath ?? entry.path,
+            path: entry.path ?? entry.filePath,
             location: entry.location,
             data,
           },
@@ -930,35 +940,39 @@ export function HomeView({
       )}
 
       {pendingUnlockFile && (
-        <UnlockPdfModal
-          isOpen={Boolean(pendingUnlockFile)}
-          fileName={pendingUnlockFile.file.name}
-          fileData={pendingUnlockFile.file.data}
-          onClose={() => setPendingUnlockFile(null)}
-          onUnlocked={(doc) => {
-            const mode = pendingUnlockFile.launchMode;
-            setPendingUnlockFile(null);
-            onOpenDocument(
-              {
-                name: doc.name,
-                size: doc.size,
-                numPages: doc.numPages,
-                title: doc.title,
-                data: doc.data,
-              },
-              mode,
-            );
-          }}
-        />
+        <Suspense fallback={null}>
+          <UnlockPdfModal
+            isOpen={Boolean(pendingUnlockFile)}
+            fileName={pendingUnlockFile.file.name}
+            fileData={pendingUnlockFile.file.data}
+            onClose={() => setPendingUnlockFile(null)}
+            onUnlocked={(doc) => {
+              const mode = pendingUnlockFile.launchMode;
+              setPendingUnlockFile(null);
+              onOpenDocument(
+                {
+                  name: doc.name,
+                  size: doc.size,
+                  numPages: doc.numPages,
+                  title: doc.title,
+                  data: doc.data,
+                },
+                mode,
+              );
+            }}
+          />
+        </Suspense>
       )}
 
       {pendingProtectFile && (
-        <ProtectPdfModal
-          isOpen={Boolean(pendingProtectFile)}
-          sourceName={pendingProtectFile.name}
-          getSourceBytes={async () => pendingProtectFile.data}
-          onClose={() => setPendingProtectFile(null)}
-        />
+        <Suspense fallback={null}>
+          <ProtectPdfModal
+            isOpen={Boolean(pendingProtectFile)}
+            sourceName={pendingProtectFile.name}
+            getSourceBytes={async () => pendingProtectFile.data}
+            onClose={() => setPendingProtectFile(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

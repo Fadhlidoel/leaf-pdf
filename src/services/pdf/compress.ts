@@ -1,7 +1,12 @@
-import { PDFDocument } from 'pdf-lib';
 import type { PDFDocumentProxy } from './document.ts';
 import { openPdfDocument } from './document.ts';
 import { normalizePdfFileName } from './merge.ts';
+import type {
+  CompressWorkerErrorResponse,
+  CompressWorkerPageInput,
+  CompressWorkerRequest,
+  CompressWorkerResponse,
+} from './compress.worker.ts';
 
 export type CompressionPresetId = 'light' | 'balanced' | 'strong';
 
@@ -151,6 +156,88 @@ export function computeCompressionSavings(
   return { savedBytes, savedPercent };
 }
 
+function yieldToMainThread(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+async function assembleCompressedPdfInWorker(
+  pages: RenderedCompressedPage[],
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  if (typeof Worker === 'undefined') {
+    const { PDFDocument } = await import('pdf-lib');
+    const outputPdf = await PDFDocument.create();
+    for (const rendered of pages) {
+      const embeddedJpeg = await outputPdf.embedJpg(rendered.jpegBytes);
+      const page = outputPdf.addPage([rendered.pageWidthPt, rendered.pageHeightPt]);
+      page.drawImage(embeddedJpeg, {
+        x: 0,
+        y: 0,
+        width: rendered.pageWidthPt,
+        height: rendered.pageHeightPt,
+      });
+    }
+    return outputPdf.save({ useObjectStreams: true });
+  }
+
+  const worker = new Worker(new URL('./compress.worker.ts', import.meta.url), {
+    type: 'module',
+  });
+
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const onAbort = () => {
+      worker.terminate();
+      reject(new DOMException('Kompresi dibatalkan.', 'AbortError'));
+    };
+
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort);
+      worker.terminate();
+    };
+
+    worker.onmessage = (
+      event: MessageEvent<CompressWorkerResponse | CompressWorkerErrorResponse>,
+    ) => {
+      cleanup();
+      const payload = event.data;
+      if (!payload.ok) {
+        reject(new Error(payload.error));
+        return;
+      }
+      resolve(new Uint8Array(payload.pdfBuffer));
+    };
+
+    worker.onerror = (event) => {
+      cleanup();
+      reject(new Error(event.message || 'Gagal menyusun PDF hasil kompresi di Web Worker.'));
+    };
+
+    const transferList: ArrayBuffer[] = [];
+    const workerPages: CompressWorkerPageInput[] = pages.map((p) => {
+      const copy = new Uint8Array(p.jpegBytes.byteLength);
+      copy.set(p.jpegBytes);
+      transferList.push(copy.buffer);
+      return {
+        jpegBuffer: copy.buffer,
+        pageWidthPt: p.pageWidthPt,
+        pageHeightPt: p.pageHeightPt,
+      };
+    });
+
+    const request: CompressWorkerRequest = { pages: workerPages };
+    worker.postMessage(request, transferList);
+  });
+}
+
 /**
  * Renders a single PDF page onto an offscreen canvas and encodes it as JPEG.
  */
@@ -160,7 +247,6 @@ async function renderPageAsCompressedJpeg(
   preset: CompressionPreset,
 ): Promise<RenderedCompressedPage> {
   const page = await pdfDoc.getPage(pageNumber);
-  const canvas = document.createElement('canvas');
 
   try {
     const baseViewport = page.getViewport({ scale: 1 });
@@ -171,37 +257,72 @@ async function renderPageAsCompressedJpeg(
         : preset.renderScale;
 
     const viewport = page.getViewport({ scale: safeScale });
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
+    const targetWidth = Math.max(1, Math.round(viewport.width));
+    const targetHeight = Math.max(1, Math.round(viewport.height));
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas 2D context tidak tersedia untuk kompresi halaman PDF.');
+    let blob: Blob;
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const offscreen = new OffscreenCanvas(targetWidth, targetHeight);
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) {
+        throw new Error('OffscreenCanvas 2D context tidak tersedia untuk kompresi halaman PDF.');
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetWidth, targetHeight);
+
+      const renderTask = page.render({
+        canvasContext: ctx as unknown as CanvasRenderingContext2D,
+        canvas: offscreen as unknown as HTMLCanvasElement,
+        viewport,
+      });
+      await renderTask.promise;
+
+      blob = await offscreen.convertToBlob({
+        type: 'image/jpeg',
+        quality: preset.jpegQuality,
+      });
+      offscreen.width = 0;
+      offscreen.height = 0;
+    } else {
+      const canvas = document.createElement('canvas');
+      try {
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          throw new Error('Canvas 2D context tidak tersedia untuk kompresi halaman PDF.');
+        }
+
+        // Fill solid white background so transparent PDFs do not turn black in JPEG
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const renderTask = page.render({
+          canvas,
+          viewport,
+        });
+        await renderTask.promise;
+
+        blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (result) => {
+              if (result) {
+                resolve(result);
+              } else {
+                reject(new Error(`Gagal mengompresi halaman ${pageNumber} ke JPEG.`));
+              }
+            },
+            'image/jpeg',
+            preset.jpegQuality,
+          );
+        });
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
-
-    // Fill solid white background so transparent PDFs do not turn black in JPEG
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    const renderTask = page.render({
-      canvas,
-      viewport,
-    });
-    await renderTask.promise;
-
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) {
-            resolve(result);
-          } else {
-            reject(new Error(`Gagal mengompresi halaman ${pageNumber} ke JPEG.`));
-          }
-        },
-        'image/jpeg',
-        preset.jpegQuality,
-      );
-    });
 
     const jpegBytes = new Uint8Array(await blob.arrayBuffer());
     return {
@@ -211,8 +332,6 @@ async function renderPageAsCompressedJpeg(
       pageHeightPt: baseViewport.height,
     };
   } finally {
-    canvas.width = 0;
-    canvas.height = 0;
     page.cleanup();
   }
 }
@@ -237,6 +356,7 @@ export async function estimatePdfCompression(
     }
     const rendered = await renderPageAsCompressedJpeg(pdfDoc, pageNumber, preset);
     sampleBytesTotal += rendered.jpegBytes.byteLength;
+    await yieldToMainThread();
   }
 
   const avgPageJpegBytes =
@@ -285,7 +405,7 @@ export async function compressPdfDocument(
 
   try {
     const totalPages = pdfDoc.numPages;
-    const outputPdf = await PDFDocument.create();
+    const renderedPages: RenderedCompressedPage[] = [];
 
     for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) {
       if (signal?.aborted) {
@@ -302,14 +422,8 @@ export async function compressPdfDocument(
       });
 
       const rendered = await renderPageAsCompressedJpeg(pdfDoc, pageNumber, preset);
-      const embeddedJpeg = await outputPdf.embedJpg(rendered.jpegBytes);
-      const page = outputPdf.addPage([rendered.pageWidthPt, rendered.pageHeightPt]);
-      page.drawImage(embeddedJpeg, {
-        x: 0,
-        y: 0,
-        width: rendered.pageWidthPt,
-        height: rendered.pageHeightPt,
-      });
+      renderedPages.push(rendered);
+      await yieldToMainThread();
     }
 
     if (signal?.aborted) {
@@ -324,7 +438,7 @@ export async function compressPdfDocument(
       label: 'Menyusun file PDF hasil kompresi...',
     });
 
-    const data = await outputPdf.save({ useObjectStreams: true });
+    const data = await assembleCompressedPdfInWorker(renderedPages, signal);
     const compressedBytes = data.byteLength;
     const { savedBytes, savedPercent } = computeCompressionSavings(
       originalBytes,

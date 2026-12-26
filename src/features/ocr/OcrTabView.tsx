@@ -14,7 +14,11 @@ import {
   resolveBrowserFileLocation,
   type OpenedFile,
 } from '../../services/file';
-import { runPdfOcr, type PdfOcrOutputMode } from '../../services/ocr';
+import {
+  createOfflineTesseractWorker,
+  runPdfOcr,
+  type PdfOcrOutputMode,
+} from '../../services/ocr';
 import {
   createStoreZip,
   inspectPdfBytes,
@@ -244,8 +248,8 @@ export function OcrTabView({
       null;
 
     try {
-      const { createWorker } = await import('tesseract.js');
-      sharedWorker = await createWorker(language);
+      const created = await createOfflineTesseractWorker(language);
+      sharedWorker = created.worker;
 
       for (const id of runnableIds) {
         if (cancelAllRef.current) {

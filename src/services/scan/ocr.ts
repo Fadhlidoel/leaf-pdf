@@ -1,3 +1,4 @@
+import { createOfflineTesseractWorker } from '../ocr/ocrAssets.ts';
 import { renderScanPageAsBlob } from './filters.ts';
 import type { ScanPageItem } from './types.ts';
 
@@ -157,9 +158,6 @@ export async function runOcrOnScanPages(
     label: 'Memuat modul OCR (lazy-load)...',
   });
 
-  // Dynamic import keeps tesseract.js completely out of the initial app bundle
-  const { createWorker } = await import('tesseract.js');
-
   if (signal?.aborted) {
     throw new DOMException('OCR dibatalkan.', 'AbortError');
   }
@@ -167,9 +165,7 @@ export async function runOcrOnScanPages(
   const langOption =
     OCR_LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? OCR_LANGUAGE_OPTIONS[0];
 
-  const worker = await createWorker(langOption.modelCodes, 1, {
-    // Persist .traineddata locally in IndexedDB so subsequent runs work offline
-    cacheMethod: 'write',
+  const { worker } = await createOfflineTesseractWorker(language, {
     logger: (msg) => {
       if (signal?.aborted) return;
       const mapped = translateTesseractStatus(msg.status || '', activePageIndex, totalPages);

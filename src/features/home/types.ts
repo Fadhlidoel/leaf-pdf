@@ -3,6 +3,7 @@ export interface OpenedPdfDocument {
   size: number;
   numPages: number;
   title?: string;
+  filePath?: string;
   path?: string;
   location?: string;
   data: Uint8Array;

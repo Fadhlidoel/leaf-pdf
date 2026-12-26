@@ -82,6 +82,8 @@ export function resolveBrowserFileLocation(
  * Swap with a Tauri v2 adapter in Fase 6 without changing UI code.
  */
 export const webFileAdapter: FileAdapter = {
+  supportsNativePaths: false,
+
   async openFiles(options?: OpenFilesOptions): Promise<OpenedFile[]> {
     return new Promise((resolve) => {
       const input = document.createElement('input');
@@ -102,6 +104,7 @@ export const webFileAdapter: FileAdapter = {
               size: file.size,
               type: file.type || 'application/octet-stream',
               data: new Uint8Array(await file.arrayBuffer()),
+              filePath: loc.path,
               path: loc.path,
               location: loc.location,
             };

@@ -1,27 +1,61 @@
-import { useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import {
   BottomStatusBar,
   ConfirmCloseTabModal,
   ToastProvider,
   TopTabBar,
-  UnlockPdfModal,
   useToast,
   type ShellTabDescriptor,
   type StatusBarViewerInfo,
   type TabProgress,
   type ToolTabKind,
 } from './components';
+import {
+  closeDesktopWindow,
+  minimizeDesktopWindow,
+  toggleMaximizeDesktopWindow,
+} from './services/desktopBridge/tauriBootstrap.ts';
 import { fileService, type OpenedFile } from './services/file';
-import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from './services/pdf';
+import { validatePdfFile } from './services/pdf/validate.ts';
 import { recordRecentFile } from './services/recentFiles';
 import { loadAppSettings, saveAppSettings, type AppSettings } from './services/settings';
 import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './features/home';
-import { CompressView } from './features/compress';
-import { ConvertView, type ConvertDirection } from './features/convert';
-import { MergeSplitTabView } from './features/mergeSplit';
-import { OcrTabView } from './features/ocr';
-import { ScanView } from './features/scan';
-import { PdfViewer, type PdfViewerHandle } from './features/viewer';
+import type { ConvertDirection } from './features/convert';
+import type { PdfViewerHandle } from './features/viewer';
+
+const PdfViewer = lazy(() =>
+  import('./features/viewer').then((m) => ({ default: m.PdfViewer })),
+);
+const CompressView = lazy(() =>
+  import('./features/compress').then((m) => ({ default: m.CompressView })),
+);
+const ConvertView = lazy(() =>
+  import('./features/convert').then((m) => ({ default: m.ConvertView })),
+);
+const MergeSplitTabView = lazy(() =>
+  import('./features/mergeSplit').then((m) => ({ default: m.MergeSplitTabView })),
+);
+const OcrTabView = lazy(() =>
+  import('./features/ocr').then((m) => ({ default: m.OcrTabView })),
+);
+const ScanView = lazy(() =>
+  import('./features/scan').then((m) => ({ default: m.ScanView })),
+);
+const UnlockPdfModal = lazy(() =>
+  import('./components/UnlockPdfModal.tsx').then((m) => ({ default: m.UnlockPdfModal })),
+);
+
+function TabLoadingFallback({ label }: { label: string }) {
+  return (
+    <div className="flex flex-1 items-center justify-center bg-base text-[13px] text-text-secondary">
+      <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-4 py-3">
+        <Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden="true" />
+        <span>Memuat {label}...</span>
+      </div>
+    </div>
+  );
+}
 
 type UnifiedTab =
   | {
@@ -113,7 +147,8 @@ function LeafPdfShell() {
           name: doc.name,
           size: doc.size,
           numPages: doc.numPages,
-          path: doc.path,
+          filePath: doc.filePath ?? doc.path,
+          path: doc.path ?? doc.filePath,
           location: doc.location,
           data: doc.data,
         },
@@ -249,6 +284,7 @@ function LeafPdfShell() {
       }
 
       try {
+        const { inspectPdfBytes } = await import('./services/pdf/inspect.ts');
         const info = await inspectPdfBytes(file.data);
         openDocumentInTab(
           {
@@ -256,13 +292,15 @@ function LeafPdfShell() {
             size: file.size,
             numPages: info.numPages,
             title: info.title,
-            path: file.path,
+            filePath: file.filePath ?? file.path,
+            path: file.path ?? file.filePath,
             location: file.location,
             data: file.data,
           },
           'view',
         );
       } catch (error) {
+        const { isPdfPasswordError } = await import('./services/pdf/inspect.ts');
         if (isPdfPasswordError(error)) {
           setPendingUnlockTabFile(file);
           return;
@@ -413,6 +451,9 @@ function LeafPdfShell() {
         }}
         onCloseTab={handleRequestCloseTab}
         onOpenNewTab={() => void handleOpenNewTab()}
+        onWindowMinimize={() => void minimizeDesktopWindow()}
+        onWindowMaximize={() => void toggleMaximizeDesktopWindow()}
+        onWindowClose={() => void closeDesktopWindow()}
       />
 
       {/* Persistent Workspace Body — all open tabs remain mounted */}
@@ -456,31 +497,33 @@ function LeafPdfShell() {
                   isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                <PdfViewer
-                  ref={(handle) => {
-                    if (handle) viewerHandlesRef.current.set(tab.id, handle);
-                    else viewerHandlesRef.current.delete(tab.id);
-                  }}
-                  document={tab.document}
-                  isActive={isTabActive}
-                  initialMode={tab.initialMode}
-                  initialZoomMode={settings.defaultZoomMode}
-                  onClose={() => forceCloseTab(tab.id)}
-                  onOpenAnother={() => void handleOpenNewTab()}
-                  onOpenCompress={() =>
-                    openToolTab('compress', { initialDocument: tab.document })
-                  }
-                  onOpenConvert={() => openToolTab('convert', { direction: 'pdf-to-image' })}
-                  onOpenScan={() => openToolTab('scan')}
-                  onOpenMergeSplit={() =>
-                    openToolTab('merge-split', { mergeSplitMode: 'merge' })
-                  }
-                  onDirtyChange={(dirty) => handleTabDirtyChange(tab.id, dirty)}
-                  onDocumentSaved={persistRecentDocument}
-                  onStatusBarInfoChange={(info) => handleViewerStatusChange(tab.id, info)}
-                  externalError={isTabActive ? viewerError : null}
-                  onDismissExternalError={() => setViewerError(null)}
-                />
+                <Suspense fallback={<TabLoadingFallback label={tab.title} />}>
+                  <PdfViewer
+                    ref={(handle) => {
+                      if (handle) viewerHandlesRef.current.set(tab.id, handle);
+                      else viewerHandlesRef.current.delete(tab.id);
+                    }}
+                    document={tab.document}
+                    isActive={isTabActive}
+                    initialMode={tab.initialMode}
+                    initialZoomMode={settings.defaultZoomMode}
+                    onClose={() => forceCloseTab(tab.id)}
+                    onOpenAnother={() => void handleOpenNewTab()}
+                    onOpenCompress={() =>
+                      openToolTab('compress', { initialDocument: tab.document })
+                    }
+                    onOpenConvert={() => openToolTab('convert', { direction: 'pdf-to-image' })}
+                    onOpenScan={() => openToolTab('scan')}
+                    onOpenMergeSplit={() =>
+                      openToolTab('merge-split', { mergeSplitMode: 'merge' })
+                    }
+                    onDirtyChange={(dirty) => handleTabDirtyChange(tab.id, dirty)}
+                    onDocumentSaved={persistRecentDocument}
+                    onStatusBarInfoChange={(info) => handleViewerStatusChange(tab.id, info)}
+                    externalError={isTabActive ? viewerError : null}
+                    onDismissExternalError={() => setViewerError(null)}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -493,13 +536,15 @@ function LeafPdfShell() {
                   isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                <CompressView
-                  initialDocument={tab.initialDocument ?? null}
-                  onBack={() => setActiveTabId('home')}
-                  onOpenCompressedDocument={(doc) => openDocumentInTab(doc, 'view')}
-                  onDocumentSaved={persistRecentDocument}
-                  onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
-                />
+                <Suspense fallback={<TabLoadingFallback label="Kompres PDF" />}>
+                  <CompressView
+                    initialDocument={tab.initialDocument ?? null}
+                    onBack={() => setActiveTabId('home')}
+                    onOpenCompressedDocument={(doc) => openDocumentInTab(doc, 'view')}
+                    onDocumentSaved={persistRecentDocument}
+                    onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -512,12 +557,14 @@ function LeafPdfShell() {
                   isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                <ConvertView
-                  initialDirection={tab.initialDirection}
-                  onBack={() => setActiveTabId('home')}
-                  onOpenConvertedDocument={(doc) => openDocumentInTab(doc, 'view')}
-                  onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
-                />
+                <Suspense fallback={<TabLoadingFallback label="Konversi" />}>
+                  <ConvertView
+                    initialDirection={tab.initialDirection}
+                    onBack={() => setActiveTabId('home')}
+                    onOpenConvertedDocument={(doc) => openDocumentInTab(doc, 'view')}
+                    onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -530,11 +577,13 @@ function LeafPdfShell() {
                   isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                <OcrTabView
-                  onOpenDocument={(doc) => openDocumentInTab(doc, 'view')}
-                  onDocumentSaved={persistRecentDocument}
-                  onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
-                />
+                <Suspense fallback={<TabLoadingFallback label="OCR" />}>
+                  <OcrTabView
+                    onOpenDocument={(doc) => openDocumentInTab(doc, 'view')}
+                    onDocumentSaved={persistRecentDocument}
+                    onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -547,13 +596,15 @@ function LeafPdfShell() {
                   isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                <MergeSplitTabView
-                  mode={tab.mode}
-                  onModeChange={(nextMode) => handleMergeSplitModeChange(tab.id, nextMode)}
-                  onOpenDocument={(doc) => openDocumentInTab(doc, 'view')}
-                  onDocumentSaved={persistRecentDocument}
-                  onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
-                />
+                <Suspense fallback={<TabLoadingFallback label="Gabung & Pisah" />}>
+                  <MergeSplitTabView
+                    mode={tab.mode}
+                    onModeChange={(nextMode) => handleMergeSplitModeChange(tab.id, nextMode)}
+                    onOpenDocument={(doc) => openDocumentInTab(doc, 'view')}
+                    onDocumentSaved={persistRecentDocument}
+                    onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -566,12 +617,14 @@ function LeafPdfShell() {
                   isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                <ScanView
-                  onBack={() => setActiveTabId('home')}
-                  onOpenScannedDocument={(doc) => openDocumentInTab(doc, 'view')}
-                  onDocumentSaved={persistRecentDocument}
-                  onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
-                />
+                <Suspense fallback={<TabLoadingFallback label="Scan" />}>
+                  <ScanView
+                    onBack={() => setActiveTabId('home')}
+                    onOpenScannedDocument={(doc) => openDocumentInTab(doc, 'view')}
+                    onDocumentSaved={persistRecentDocument}
+                    onProgressChange={(progress) => handleTabProgressChange(tab.id, progress)}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -607,25 +660,27 @@ function LeafPdfShell() {
 
       {/* Unlock modal for password-protected PDFs opened from TopTabBar '+' */}
       {pendingUnlockTabFile && (
-        <UnlockPdfModal
-          isOpen={Boolean(pendingUnlockTabFile)}
-          fileName={pendingUnlockTabFile.name}
-          fileData={pendingUnlockTabFile.data}
-          onClose={() => setPendingUnlockTabFile(null)}
-          onUnlocked={(doc) => {
-            setPendingUnlockTabFile(null);
-            openDocumentInTab(
-              {
-                name: doc.name,
-                size: doc.size,
-                numPages: doc.numPages,
-                title: doc.title,
-                data: doc.data,
-              },
-              'view',
-            );
-          }}
-        />
+        <Suspense fallback={null}>
+          <UnlockPdfModal
+            isOpen={Boolean(pendingUnlockTabFile)}
+            fileName={pendingUnlockTabFile.name}
+            fileData={pendingUnlockTabFile.data}
+            onClose={() => setPendingUnlockTabFile(null)}
+            onUnlocked={(doc) => {
+              setPendingUnlockTabFile(null);
+              openDocumentInTab(
+                {
+                  name: doc.name,
+                  size: doc.size,
+                  numPages: doc.numPages,
+                  title: doc.title,
+                  data: doc.data,
+                },
+                'view',
+              );
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );
