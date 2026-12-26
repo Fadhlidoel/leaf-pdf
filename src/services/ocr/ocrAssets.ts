@@ -153,7 +153,7 @@ export async function resolveTesseractWorkerOptions(
   if (config.offlineOnly) {
     const missing = modelCodes.filter((code) => !status.availableModels[code]);
     throw new Error(
-      `Aset OCR offline lokal belum lengkap (${missing.length > 0 ? missing.join(', ') : 'worker'}). Jalankan "pnpm ocr:sync-assets" atau pasang paket bahasa lokal.`,
+      `Aset OCR offline lokal belum lengkap (${missing.length > 0 ? missing.join(', ') : 'modul pemroses'}). Jalankan "pnpm ocr:sync-assets" atau pasang paket bahasa lokal.`,
     );
   }
 

@@ -29,8 +29,8 @@ const WORKSPACE_NAV: Array<{
   label: string;
   icon: typeof Home;
 }> = [
-  { id: 'home', label: 'Home', icon: Home },
-  { id: 'recent', label: 'All Documents', icon: FileText },
+  { id: 'home', label: 'Beranda', icon: Home },
+  { id: 'recent', label: 'Semua Dokumen', icon: FileText },
 ];
 
 const INITIAL_VISIBLE_FOLDERS = 6;
@@ -47,6 +47,7 @@ export function HomeSidebar({
   onCloseMobile,
 }: HomeSidebarProps) {
   const [showAllFolders, setShowAllFolders] = useState(false);
+  const drawerRef = useRef<HTMLElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -60,6 +61,29 @@ export function HomeSidebar({
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseMobile();
+        return;
+      }
+
+      if (event.key === 'Tab' && drawerRef.current) {
+        const focusable = Array.from(
+          drawerRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !drawerRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !drawerRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     }
 
@@ -140,7 +164,7 @@ export function HomeSidebar({
         {/* Section 1: WORKSPACE */}
         <div>
           <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-            Workspace
+            Ruang Kerja
           </p>
           <div className="space-y-0.5">
             {WORKSPACE_NAV.map((item) => {
@@ -190,7 +214,7 @@ export function HomeSidebar({
         {/* Section 2: RECENT FOLDERS */}
         <div>
           <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-            Recent Folders
+            Folder Terbaru
           </p>
 
           {recentFolders.length === 0 ? (
@@ -230,7 +254,7 @@ export function HomeSidebar({
                       <span className="truncate">{folder.label}</span>
                     </span>
                     <span className="shrink-0 font-mono-tabular text-[11px] text-text-muted">
-                      {folder.fileCount} {folder.fileCount === 1 ? 'file' : 'files'}
+                      {folder.fileCount} file
                     </span>
                   </button>
                 );
@@ -243,8 +267,8 @@ export function HomeSidebar({
                   className="mt-1 px-2.5 py-1 text-[11px] font-medium text-text-muted transition-colors duration-150 hover:text-text"
                 >
                   {showAllFolders
-                    ? 'Show fewer'
-                    : `Show more (${recentFolders.length - INITIAL_VISIBLE_FOLDERS})`}
+                    ? 'Tampilkan lebih sedikit'
+                    : `Lihat lainnya (${recentFolders.length - INITIAL_VISIBLE_FOLDERS})`}
                 </button>
               )}
             </div>
@@ -276,7 +300,7 @@ export function HomeSidebar({
             }`}
             aria-hidden="true"
           />
-          <span>Settings</span>
+          <span>Pengaturan</span>
         </button>
 
         {onOpenHelp && (
@@ -289,7 +313,7 @@ export function HomeSidebar({
             className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text"
           >
             <HelpCircle className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
-            <span>Help &amp; Support</span>
+            <span>Bantuan &amp; Pintasan</span>
           </button>
         )}
       </div>
@@ -315,6 +339,7 @@ export function HomeSidebar({
             className="fixed inset-0 bg-black/60"
           />
           <aside
+            ref={drawerRef}
             id="home-sidebar-drawer"
             role="dialog"
             aria-modal="true"

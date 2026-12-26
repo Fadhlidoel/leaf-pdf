@@ -43,20 +43,20 @@ function describeCameraError(error: unknown): string {
     switch (error.name) {
       case 'NotAllowedError':
       case 'PermissionDeniedError':
-        return 'Izin kamera ditolak browser. Aktifkan izin kamera di pengaturan situs atau gunakan Import Foto.';
+        return 'Izin kamera ditolak peramban. Aktifkan izin kamera di pengaturan situs atau gunakan Impor Foto.';
       case 'NotFoundError':
       case 'DevicesNotFoundError':
-        return 'Perangkat kamera tidak ditemukan. Pastikan kamera terpasang atau gunakan Import Foto.';
+        return 'Perangkat kamera tidak ditemukan. Pastikan kamera terpasang atau gunakan Impor Foto.';
       case 'NotReadableError':
       case 'TrackStartError':
         return 'Kamera sedang digunakan aplikasi lain. Tutup aplikasi tersebut lalu coba lagi.';
       case 'OverconstrainedError':
-        return 'Resolusi kamera tidak didukung. Coba ganti kamera lain atau gunakan Import Foto.';
+        return 'Resolusi kamera tidak didukung. Coba ganti kamera lain atau gunakan Impor Foto.';
       default:
         break;
     }
   }
-  return 'Gagal mengakses kamera browser. Pastikan akses berjalan di HTTPS/localhost atau gunakan Import Foto.';
+  return 'Gagal mengakses kamera peramban. Pastikan akses berjalan di HTTPS/localhost atau gunakan Impor Foto.';
 }
 
 export function CameraCaptureModal({
@@ -66,6 +66,8 @@ export function CameraCaptureModal({
   onCaptureFrame,
   onClose,
 }: CameraCaptureModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -94,6 +96,7 @@ export function CameraCaptureModal({
     if (!isOpen) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
 
     return () => {
       const prev = previousFocusRef.current;
@@ -122,7 +125,7 @@ export function CameraCaptureModal({
           setStatus({
             state: 'error',
             message:
-              'Browser atau konteks halaman ini tidak mendukung akses kamera. Gunakan tombol Pilih Foto.',
+              'Peramban atau konteks halaman ini tidak mendukung akses kamera. Gunakan tombol Pilih Foto.',
           });
         }
         return;
@@ -238,6 +241,28 @@ export function CameraCaptureModal({
       if (event.key === 'Escape' && !isCapturing) {
         event.preventDefault();
         onClose();
+      } else if (event.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey) {
+          if (active === first || !dialogRef.current.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialogRef.current.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
       } else if (
         event.key === ' ' &&
         status.state === 'ready' &&
@@ -262,6 +287,8 @@ export function CameraCaptureModal({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="camera-capture-modal-title"
@@ -292,13 +319,14 @@ export function CameraCaptureModal({
                 onClick={handleSwitchCamera}
                 aria-label="Ganti kamera"
                 title="Ganti kamera"
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-text-secondary transition-colors hover:bg-base hover:text-text disabled:opacity-45"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-control bg-surface px-2.5 text-xs font-medium text-text-secondary transition-colors hover:bg-base hover:text-text disabled:opacity-45"
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Ganti Kamera</span>
               </button>
             )}
             <button
+              ref={closeButtonRef}
               type="button"
               disabled={isCapturing}
               onClick={onClose}
@@ -403,8 +431,8 @@ export function CameraCaptureModal({
                 ) : (
                   <span>
                     Foto terakhir masuk dengan catatan:{' '}
-                    {lastCaptureQuality.warnings.map((w) => w.label).join(', ')}. Kamu bisa memotret
-                    ulang atau tetap menggunakannya.
+                    {lastCaptureQuality.warnings.map((w) => w.label).join(', ')}. Anda dapat
+                    memotret ulang atau tetap menggunakannya.
                   </span>
                 )}
               </div>

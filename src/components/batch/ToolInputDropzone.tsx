@@ -27,7 +27,7 @@ interface ToolInputDropzoneProps {
 export function ToolInputDropzone({
   title,
   description,
-  browseLabel = 'Browse Files',
+  browseLabel = 'Pilih File',
   isDragActive,
   showRecentFiles = true,
   onBrowseFiles,
@@ -106,7 +106,7 @@ export function ToolInputDropzone({
       {showRecentFiles && onPickRecentFile && recentFiles.length > 0 && (
         <section aria-label="Pilih dari file terbaru" className="space-y-2.5">
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-            Pick from Recent Files
+            Pilih dari File Terbaru
           </h2>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {recentFiles.map((entry) => {
@@ -126,9 +126,9 @@ export function ToolInputDropzone({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-medium text-text">{entry.name}</p>
                     <p className="font-mono-tabular text-[11px] text-text-muted">
-                      {entry.numPages > 0 ? `${entry.numPages} pages · ` : ''}
+                      {entry.numPages > 0 ? `${entry.numPages} hlm · ` : ''}
                       {formatFileSize(entry.size)}
-                      {isLoading ? ' · Loading...' : ''}
+                      {isLoading ? ' · Memuat...' : ''}
                     </p>
                   </div>
                 </button>

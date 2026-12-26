@@ -118,17 +118,17 @@ export interface SaveTerminology {
 export function getSaveTerminology(): SaveTerminology {
   if (isDesktopRuntime()) {
     return {
-      save: 'Save',
-      saveAll: 'Save All to Folder',
-      saveAsPdf: 'Save as PDF',
-      engineLabel: 'Offline Desktop Engine',
+      save: 'Simpan',
+      saveAll: 'Simpan Semua ke Folder',
+      saveAsPdf: 'Simpan sebagai PDF',
+      engineLabel: 'Mesin Desktop Offline',
     };
   }
 
   return {
-    save: 'Download',
-    saveAll: 'Download All (.zip)',
-    saveAsPdf: 'Download PDF',
-    engineLabel: 'Offline Local Engine',
+    save: 'Unduh',
+    saveAll: 'Unduh Semua (.zip)',
+    saveAsPdf: 'Unduh PDF',
+    engineLabel: 'Mesin Lokal Offline',
   };
 }

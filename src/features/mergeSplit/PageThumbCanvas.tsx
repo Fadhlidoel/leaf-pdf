@@ -3,6 +3,7 @@ import { AlertCircle } from 'lucide-react';
 import {
   isRenderCancelledError,
   type PDFDocumentProxy,
+  type PDFPageProxy,
   type RenderTask,
 } from '../../services/pdf';
 
@@ -13,9 +14,20 @@ interface PageThumbCanvasProps {
   targetWidth?: number;
 }
 
+const THUMB_MAX_DPR = 1.5;
+
+function releaseCanvasMemory(canvas: HTMLCanvasElement | null) {
+  if (!canvas) return;
+  if (canvas.width !== 0 || canvas.height !== 0) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
 /**
- * Lazy-rendered PDF page thumbnail using IntersectionObserver and pdfjs-dist.
- * Keeps large multi-document grids responsive and frees canvas memory on unmount.
+ * Windowed lazy-rendered PDF page thumbnail using IntersectionObserver and pdfjs-dist.
+ * Actively releases GPU/RAM canvas backing stores whenever scrolled outside the render window
+ * so 100-500+ page grids stay bounded in memory.
  */
 export const PageThumbCanvas = memo(function PageThumbCanvas({
   pdfDoc,
@@ -25,6 +37,8 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
 }: PageThumbCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const renderTaskRef = useRef<RenderTask | null>(null);
+  const pageProxyRef = useRef<PDFPageProxy | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [status, setStatus] = useState<'idle' | 'rendering' | 'ready' | 'error'>('idle');
 
@@ -39,15 +53,11 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
 
     const observer = new IntersectionObserver(
       (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setIsVisible(true);
-            observer.disconnect();
-            break;
-          }
-        }
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        setIsVisible(entry.isIntersecting);
       },
-      { rootMargin: '260px' },
+      { rootMargin: '400px 0px 400px 0px', threshold: 0 },
     );
 
     observer.observe(el);
@@ -55,10 +65,32 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
   }, []);
 
   useEffect(() => {
-    if (!isVisible) return;
-
     let cancelled = false;
-    let renderTask: RenderTask | null = null;
+
+    function cancelAndRelease() {
+      if (renderTaskRef.current) {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {
+          // Ignore cancellation race
+        }
+        renderTaskRef.current = null;
+      }
+      if (pageProxyRef.current) {
+        try {
+          pageProxyRef.current.cleanup();
+        } catch {
+          // Ignore cleanup errors if document destroyed
+        }
+        pageProxyRef.current = null;
+      }
+      releaseCanvasMemory(canvasRef.current);
+    }
+
+    if (!isVisible) {
+      cancelAndRelease();
+      return;
+    }
 
     async function renderThumbnail() {
       setStatus('rendering');
@@ -68,16 +100,18 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
           page.cleanup();
           return;
         }
+        pageProxyRef.current = page;
 
         const totalRotation = (page.rotate + rotationDelta) % 360;
         const baseViewport = page.getViewport({ scale: 1, rotation: totalRotation });
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = Math.min(window.devicePixelRatio || 1, THUMB_MAX_DPR);
         const scale = (targetWidth / Math.max(baseViewport.width, 1)) * dpr;
         const viewport = page.getViewport({ scale, rotation: totalRotation });
 
         const canvas = canvasRef.current;
         if (!canvas || cancelled) {
           page.cleanup();
+          pageProxyRef.current = null;
           return;
         }
 
@@ -87,6 +121,7 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           page.cleanup();
+          pageProxyRef.current = null;
           setStatus('error');
           return;
         }
@@ -94,14 +129,19 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        renderTask = page.render({ canvas, viewport });
+        const renderTask = page.render({ canvas, viewport });
+        renderTaskRef.current = renderTask;
         await renderTask.promise;
 
         page.cleanup();
+        pageProxyRef.current = null;
+        renderTaskRef.current = null;
+
         if (!cancelled) {
           setStatus('ready');
         }
       } catch (error) {
+        renderTaskRef.current = null;
         if (!cancelled && !isRenderCancelledError(error)) {
           setStatus('error');
         }
@@ -112,23 +152,27 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
 
     return () => {
       cancelled = true;
-      renderTask?.cancel();
+      cancelAndRelease();
     };
   }, [isVisible, pageNumber, pdfDoc, rotationDelta, targetWidth]);
+
+  const showCanvas = isVisible && status === 'ready';
 
   return (
     <div
       ref={containerRef}
       className="relative flex aspect-[1/1.36] w-full items-center justify-center overflow-hidden rounded-[4px] bg-base"
     >
-      <canvas
-        ref={canvasRef}
-        className={`max-h-full max-w-full object-contain shadow-[0_2px_8px_rgba(0,0,0,0.45)] transition-opacity duration-150 ${
-          status === 'ready' ? 'opacity-100' : 'opacity-0'
-        }`}
-      />
+      {isVisible && (
+        <canvas
+          ref={canvasRef}
+          className={`max-h-full max-w-full object-contain shadow-[0_2px_8px_rgba(0,0,0,0.45)] transition-opacity duration-150 ${
+            showCanvas ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      )}
 
-      {status !== 'ready' && status !== 'error' && (
+      {!showCanvas && status !== 'error' && (
         <div
           aria-hidden="true"
           className="absolute inset-3 flex flex-col justify-between rounded-[3px] border border-border/60 bg-surface-elevated/60 p-3"
@@ -138,14 +182,14 @@ export const PageThumbCanvas = memo(function PageThumbCanvas({
             <div className="h-1.5 w-full rounded bg-border/70" />
             <div className="h-1.5 w-4/5 rounded bg-border/60" />
           </div>
-          <span className="font-mono-tabular text-[10px] text-text-muted">P.{pageNumber}</span>
+          <span className="font-mono-tabular text-[10px] text-text-muted">Hlm. {pageNumber}</span>
         </div>
       )}
 
-      {status === 'error' && (
+      {isVisible && status === 'error' && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-surface-elevated/70 p-2 text-center">
           <AlertCircle className="h-4 w-4 text-error" aria-hidden="true" />
-          <span className="text-[11px] text-text-secondary">Preview error</span>
+          <span className="text-[11px] text-text-secondary">Gagal memuat pratinjau</span>
         </div>
       )}
     </div>

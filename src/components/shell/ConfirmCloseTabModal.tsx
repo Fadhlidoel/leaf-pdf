@@ -18,20 +18,54 @@ export function ConfirmCloseTabModal({
   onStopAndClose,
 }: ConfirmCloseTabModalProps) {
   const keepBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     keepBtnRef.current?.focus();
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
         onKeepRunning();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, [isOpen, onKeepRunning]);
 
   if (!isOpen) return null;
@@ -48,6 +82,7 @@ export function ConfirmCloseTabModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-close-tab-title"
@@ -89,10 +124,10 @@ export function ConfirmCloseTabModal({
             size="md"
             onClick={onKeepRunning}
           >
-            Keep Running
+            Tetap Jalankan
           </Button>
           <Button variant="danger" size="md" onClick={onStopAndClose}>
-            Stop &amp; Close
+            Hentikan &amp; Tutup
           </Button>
         </div>
       </div>

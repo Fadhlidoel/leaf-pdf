@@ -24,14 +24,14 @@ export const OCR_LANGUAGE_OPTIONS: readonly OcrLanguageOption[] = [
     code: 'ind',
     label: 'Bahasa Indonesia',
     shortLabel: 'IND',
-    description: 'Model pre-trained Bahasa Indonesia (unduhan lebih ringan).',
+    description: 'Model Bahasa Indonesia (unduhan lebih ringan).',
     modelCodes: ['ind'],
   },
   {
     code: 'eng',
-    label: 'English',
+    label: 'Bahasa Inggris',
     shortLabel: 'ENG',
-    description: 'Model pre-trained Bahasa Inggris.',
+    description: 'Model Bahasa Inggris.',
     modelCodes: ['eng'],
   },
 ];
@@ -118,10 +118,10 @@ function translateTesseractStatus(
 ): { stage: OcrProgressUpdate['stage']; label: string } {
   const lower = status.toLowerCase();
   if (lower.includes('loading tesseract') || lower.includes('initializing tesseract')) {
-    return { stage: 'loading-engine', label: 'Memuat engine OCR (WebAssembly)...' };
+    return { stage: 'loading-engine', label: 'Memuat mesin OCR...' };
   }
   if (lower.includes('loading language') || lower.includes('initializing api')) {
-    return { stage: 'loading-model', label: 'Memuat / menyimpan cache model bahasa...' };
+    return { stage: 'loading-model', label: 'Memuat dan menyimpan model bahasa...' };
   }
   if (lower.includes('recognizing text')) {
     return {
@@ -144,7 +144,7 @@ export async function runOcrOnScanPages(
   signal?: AbortSignal,
 ): Promise<PageOcrResult[]> {
   if (pages.length === 0) {
-    throw new Error('Tidak ada halaman scan untuk diproses OCR.');
+    throw new Error('Tidak ada halaman pindaian untuk diproses OCR.');
   }
 
   const totalPages = pages.length;
@@ -155,7 +155,7 @@ export async function runOcrOnScanPages(
     currentPage: 1,
     totalPages,
     percent: 4,
-    label: 'Memuat modul OCR (lazy-load)...',
+    label: 'Memuat modul OCR...',
   });
 
   if (signal?.aborted) {

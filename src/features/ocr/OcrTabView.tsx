@@ -148,7 +148,7 @@ export function OcrTabView({
     try {
       const files = await fileService.openFiles({
         multiple: true,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
       });
       if (files.length > 0) {
         await enqueueOpenedFiles(files);
@@ -312,7 +312,7 @@ export function OcrTabView({
           );
 
           const modeTag =
-            result.outputMode === 'searchable-pdf' ? 'Searchable PDF' : 'Plain Text';
+            result.outputMode === 'searchable-pdf' ? 'PDF Dapat Dicari' : 'Teks Polos';
 
           setItems((prev) =>
             prev.map((item) =>
@@ -322,7 +322,7 @@ export function OcrTabView({
                     status: 'done',
                     progressPercent: 100,
                     resultSummary: `${modeTag} · ${formatFileSize(result.data.byteLength)}`,
-                    resultHighlight: `${result.wordCount} words`,
+                    resultHighlight: `${result.wordCount.toLocaleString('id-ID')} kata`,
                     output: {
                       fileName: outFileName,
                       mimeType: result.mimeType,
@@ -356,7 +356,7 @@ export function OcrTabView({
                       ...item,
                       status: 'locked',
                       progressPercent: 0,
-                      errorMessage: 'File terkunci password',
+                      errorMessage: 'File terkunci kata sandi',
                     }
                   : item,
               ),
@@ -384,9 +384,9 @@ export function OcrTabView({
     } catch (error) {
       showToast({
         variant: 'error',
-        title: 'Engine OCR gagal dimulai',
+        title: 'Mesin OCR gagal dimulai',
         description:
-          error instanceof Error ? error.message : 'Gagal memuat model bahasa Tesseract.js.',
+          error instanceof Error ? error.message : 'Gagal memuat model bahasa OCR.',
       });
     } finally {
       if (sharedWorker) {
@@ -518,14 +518,14 @@ export function OcrTabView({
           htmlFor="ocr-language-select"
           className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
         >
-          Document Language
+          Bahasa Dokumen
         </label>
         <select
           id="ocr-language-select"
           disabled={isProcessing}
           value={language}
           onChange={(e) => setLanguage(e.target.value as OcrLanguageCode)}
-          className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 text-[13px] text-text focus:border-accent disabled:opacity-45"
+          className="h-9 w-full rounded-md border border-border-control bg-surface-elevated px-3 text-[13px] text-text focus:border-accent disabled:opacity-45"
         >
           {OCR_LANGUAGE_OPTIONS.map((opt) => (
             <option key={opt.code} value={opt.code}>
@@ -534,24 +534,24 @@ export function OcrTabView({
           ))}
         </select>
         <p className="text-[11px] text-text-muted">
-          Mendukung dokumen multi-bahasa (ID + EN) secara lokal via Tesseract.js.
+          Mendukung dokumen multi-bahasa (ID + EN) secara offline di perangkat.
         </p>
       </div>
 
-      <div className="space-y-2.5" role="radiogroup" aria-label="OCR output format">
+      <div className="space-y-2.5" role="radiogroup" aria-label="Format output OCR">
         <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-          Output Format
+          Format Output
         </p>
         <div className="space-y-2">
           <RadioOptionCard
-            title="Searchable PDF (.pdf)"
-            description="Menanamkan lapisan teks transparan yang bisa dicari & disalin di viewer"
+            title="PDF Dapat Dicari (.pdf)"
+            description="Menanamkan lapisan teks transparan yang bisa dicari & disalin di penampil"
             selected={outputMode === 'searchable-pdf'}
             disabled={isProcessing}
             onSelect={() => setOutputMode('searchable-pdf')}
           />
           <RadioOptionCard
-            title="Plain Text (.txt)"
+            title="Teks Polos (.txt)"
             description="Ekstrak seluruh teks hasil OCR ke file teks biasa"
             selected={outputMode === 'text'}
             disabled={isProcessing}
@@ -573,17 +573,17 @@ export function OcrTabView({
 
   return (
     <BatchQueueWorkspace
-      title="OCR Documents"
-      subtitle="Recognize text into Searchable PDF or Plain Text locally"
-      settingsTitle="OCR Settings"
-      resultColumnHeader="OCR Result"
-      dropzoneTitle="Drop PDF files here for OCR"
-      dropzoneDescription="Kenali teks pada satu atau banyak dokumen PDF pindaian secara lokal tanpa unggah ke cloud."
+      title="OCR Dokumen"
+      subtitle="Kenali teks menjadi PDF yang dapat dicari atau teks polos secara lokal"
+      settingsTitle="Pengaturan OCR"
+      resultColumnHeader="Hasil OCR"
+      dropzoneTitle="Lepaskan file PDF ke sini untuk OCR"
+      dropzoneDescription="Kenali teks pada satu atau banyak dokumen PDF pindaian secara lokal tanpa unggah ke server."
       items={items}
       isProcessing={isProcessing}
       settingsContent={settingsContent}
       summaryHighlight={
-        totalRecognizedWords > 0 ? `${totalRecognizedWords.toLocaleString()} words` : null
+        totalRecognizedWords > 0 ? `${totalRecognizedWords.toLocaleString('id-ID')} kata` : null
       }
       onAddFilesClick={() => void handleBrowseFiles()}
       onDropFiles={(files, paths) => void handleDropFiles(files, paths)}

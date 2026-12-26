@@ -55,22 +55,22 @@ interface ImageConvertSuccess {
 }
 
 const PAGE_SIZE_OPTIONS: { value: ImageToPdfPageSize; title: string; description: string }[] = [
-  { value: 'a4', title: 'A4', description: 'Standard 210 × 297 mm document page' },
-  { value: 'letter', title: 'Letter', description: 'US Letter 216 × 279 mm page' },
-  { value: 'fit', title: 'Fit to Image', description: 'Match each page to original image size' },
+  { value: 'a4', title: 'A4', description: 'Halaman dokumen standar 210 × 297 mm' },
+  { value: 'letter', title: 'Letter', description: 'Halaman US Letter 216 × 279 mm' },
+  { value: 'fit', title: 'Sesuai Ukuran Gambar', description: 'Menyesuaikan ukuran halaman dengan dimensi asli gambar' },
 ];
 
 const ORIENTATION_OPTIONS: { value: ImageToPdfOrientation; label: string }[] = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'portrait', label: 'Portrait' },
-  { value: 'landscape', label: 'Landscape' },
+  { value: 'auto', label: 'Otomatis' },
+  { value: 'portrait', label: 'Potret' },
+  { value: 'landscape', label: 'Lanskap' },
 ];
 
 const MARGIN_OPTIONS: { value: ImageToPdfMargin; label: string }[] = [
-  { value: 'none', label: 'None' },
-  { value: 'small', label: 'Small' },
-  { value: 'normal', label: 'Normal' },
-  { value: 'large', label: 'Large' },
+  { value: 'none', label: 'Tanpa Margin' },
+  { value: 'small', label: 'Kecil' },
+  { value: 'normal', label: 'Sedang' },
+  { value: 'large', label: 'Besar' },
 ];
 
 function createItemId(): string {
@@ -218,7 +218,7 @@ export function ImageToPdfPanel({
     try {
       const files = await fileService.openFiles({
         multiple: true,
-        filters: [{ name: 'Images (PNG, JPG, WebP)', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+        filters: [{ name: 'Gambar (PNG, JPG, WebP)', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
       });
       await ingestFiles(files);
     } catch {
@@ -466,7 +466,7 @@ export function ImageToPdfPanel({
             className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-accent bg-base/88"
           >
             <div className="text-center">
-              <p className="text-sm font-semibold text-text">Drop images to add to queue</p>
+              <p className="text-sm font-semibold text-text">Lepaskan gambar untuk masuk ke antrean</p>
               <p className="mt-1 text-xs text-text-secondary">
                 PNG, JPG, dan WebP akan ditambahkan ke urutan halaman PDF.
               </p>
@@ -478,10 +478,10 @@ export function ImageToPdfPanel({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
-              Convert PDF
+              Konversi Gambar ke PDF
             </h1>
             <p className="mt-0.5 text-[12px] text-text-secondary">
-              Combine PNG, JPG, or WebP images into a single offline PDF document
+              Gabungkan gambar PNG, JPG, atau WebP menjadi satu dokumen PDF offline
             </p>
           </div>
 
@@ -494,7 +494,7 @@ export function ImageToPdfPanel({
                 onClick={() => void handlePickFiles()}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Add Images</span>
+                <span>Tambah Gambar</span>
               </Button>
               <Button
                 variant="secondary"
@@ -504,7 +504,7 @@ export function ImageToPdfPanel({
                 className="text-text-secondary hover:text-error"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Clear All</span>
+                <span>Hapus Semua</span>
               </Button>
             </div>
           )}
@@ -523,10 +523,10 @@ export function ImageToPdfPanel({
               <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
               <div>
                 <p className="font-medium text-text">
-                  PDF ready: <span className="font-mono-tabular">{successInfo.fileName}</span>
+                  PDF siap: <span className="font-mono-tabular">{successInfo.fileName}</span>
                 </p>
                 <p className="font-mono-tabular text-[11px] text-text-secondary">
-                  {successInfo.imageCount} images → {successInfo.pageCount} pages ·{' '}
+                  {successInfo.imageCount} gambar → {successInfo.pageCount} halaman ·{' '}
                   {formatFileSize(successInfo.data.byteLength)}
                 </p>
               </div>
@@ -545,7 +545,7 @@ export function ImageToPdfPanel({
                 }
               >
                 <Eye className="h-3 w-3" aria-hidden="true" />
-                <span>Open</span>
+                <span>Buka</span>
               </Button>
               <button
                 type="button"
@@ -593,11 +593,11 @@ export function ImageToPdfPanel({
               aria-hidden="true"
             />
             <p className="mt-3 text-sm font-semibold text-text">
-              Drop images here to convert to PDF
+              Lepaskan gambar ke sini untuk dijadikan PDF
             </p>
             <p className="mt-1 max-w-md text-xs text-text-secondary">
               Mendukung PNG, JPG, dan WebP secara lokal. Urutan gambar dapat diatur ulang dengan
-              drag &amp; drop.
+              seret dan lepas.
             </p>
             <div className="mt-5">
               <Button
@@ -607,7 +607,7 @@ export function ImageToPdfPanel({
                 onClick={() => void handlePickFiles()}
               >
                 <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                <span>Browse Images</span>
+                <span>Pilih Gambar</span>
               </Button>
             </div>
           </div>
@@ -617,19 +617,19 @@ export function ImageToPdfPanel({
               <thead>
                 <tr className="border-b border-border text-[12px] font-medium text-text-muted">
                   <th scope="col" className="px-4 py-2.5 font-medium">
-                    Image
+                    Gambar
                   </th>
                   <th scope="col" className="w-24 px-4 py-2.5 font-medium">
                     Format
                   </th>
                   <th scope="col" className="w-32 px-4 py-2.5 font-medium">
-                    Dimensions
+                    Dimensi
                   </th>
                   <th scope="col" className="w-24 px-4 py-2.5 text-right font-medium">
-                    Size
+                    Ukuran
                   </th>
                   <th scope="col" className="w-28 px-4 py-2.5 text-right font-medium">
-                    Order
+                    Urutan
                   </th>
                 </tr>
               </thead>
@@ -732,14 +732,14 @@ export function ImageToPdfPanel({
       <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-4">
           <SlidersHorizontal className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
-          <h2 className="text-[14px] font-semibold text-text">Image to PDF Settings</h2>
+          <h2 className="text-[14px] font-semibold text-text">Pengaturan Gambar ke PDF</h2>
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           {/* Page Size Radio Cards */}
-          <div className="space-y-2.5" role="radiogroup" aria-label="Page size">
+          <div className="space-y-2.5" role="radiogroup" aria-label="Ukuran halaman">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Page Size
+              Ukuran Halaman
             </p>
             <div className="space-y-2">
               {PAGE_SIZE_OPTIONS.map((opt) => (
@@ -762,7 +762,7 @@ export function ImageToPdfPanel({
           {pageSize !== 'fit' && (
             <div className="space-y-2">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-                Orientation
+                Orientasi
               </p>
               <div className="grid grid-cols-3 gap-1.5">
                 {ORIENTATION_OPTIONS.map((opt) => {
@@ -780,7 +780,7 @@ export function ImageToPdfPanel({
                       className={`h-8 rounded-md border text-xs font-medium transition-colors duration-150 disabled:opacity-45 ${
                         selected
                           ? 'border-accent bg-[var(--accent-soft)] text-accent'
-                          : 'border-border bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
+                          : 'border-border-control bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
                       }`}
                     >
                       {opt.label}
@@ -794,9 +794,9 @@ export function ImageToPdfPanel({
           {/* Margin */}
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Page Margin
+              Margin Halaman
             </p>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
               {MARGIN_OPTIONS.map((opt) => {
                 const selected = margin === opt.value;
                 return (
@@ -812,7 +812,7 @@ export function ImageToPdfPanel({
                     className={`h-8 rounded-md border text-xs font-medium transition-colors duration-150 disabled:opacity-45 ${
                       selected
                         ? 'border-accent bg-[var(--accent-soft)] text-accent'
-                        : 'border-border bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
+                        : 'border-border-control bg-surface-elevated text-text-secondary hover:border-border-strong hover:text-text'
                     }`}
                   >
                     {opt.label}
@@ -828,7 +828,7 @@ export function ImageToPdfPanel({
               htmlFor="image-to-pdf-filename"
               className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
             >
-              Output File Name
+              Nama File Output
             </label>
             <input
               id="image-to-pdf-filename"
@@ -840,8 +840,8 @@ export function ImageToPdfPanel({
                 setIsOutputNameDirty(true);
                 setIsSavedCurrentQueue(false);
               }}
-              placeholder="images-to-pdf.pdf"
-              className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
+              placeholder="gambar-ke-pdf.pdf"
+              className="h-9 w-full rounded-md border border-border-control bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
             />
           </div>
 
@@ -849,14 +849,14 @@ export function ImageToPdfPanel({
           {items.length > 0 && (
             <div className="rounded-lg border border-border bg-base p-3.5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-                Summary
+                Ringkasan
               </p>
               <p className="mt-1.5 font-mono-tabular text-[12px] text-text-secondary">
-                <span className="text-text">{items.length}</span>{' '}
-                {items.length === 1 ? 'image' : 'images'} · {formatFileSize(totalSize)}
+                <span className="text-text">{items.length}</span> gambar ·{' '}
+                {formatFileSize(totalSize)}
               </p>
               <p className="mt-0.5 text-[11px] text-text-muted">
-                Output: 1 PDF ({items.length} {items.length === 1 ? 'page' : 'pages'})
+                Output: 1 PDF ({items.length} halaman)
               </p>
             </div>
           )}
@@ -874,7 +874,7 @@ export function ImageToPdfPanel({
             {isConverting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Creating PDF...</span>
+                <span>Membuat PDF...</span>
               </>
             ) : (
               <span>
@@ -892,7 +892,7 @@ export function ImageToPdfPanel({
               className="w-full text-xs"
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Open Directly in Viewer</span>
+              <span>Buka Langsung di Penampil</span>
             </Button>
           )}
         </div>

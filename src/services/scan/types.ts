@@ -45,12 +45,12 @@ export const BUILT_IN_SCAN_FILTER_PRESETS: readonly ScanFilterPresetDefinition[]
   {
     id: 'original',
     label: 'Asli',
-    description: 'Pertahankan warna asli foto tanpa perubahan tone.',
+    description: 'Pertahankan warna asli foto tanpa penyesuaian tambahan.',
   },
   {
     id: 'grayscale',
-    label: 'Grayscale',
-    description: 'Ubah ke skala abu-abu bersih untuk mengurangi noise warna.',
+    label: 'Abu-abu',
+    description: 'Ubah ke skala abu-abu bersih untuk mengurangi gangguan warna.',
   },
   {
     id: 'bw-high-contrast',
@@ -60,13 +60,13 @@ export const BUILT_IN_SCAN_FILTER_PRESETS: readonly ScanFilterPresetDefinition[]
   },
   {
     id: 'enhanced',
-    label: 'Enhanced',
+    label: 'Diperjelas',
     description: 'Tingkatkan kecerahan, ketajaman, dan keterbacaan sambil menjaga warna penting.',
     recommendedForOcr: true,
   },
   {
     id: 'thermal-receipt',
-    label: 'Struk Thermal',
+    label: 'Struk Termal',
     description:
       'Menajamkan cetakan tipis/pudar, meratakan lipatan, dan memutihkan kertas struk atau nota.',
     recommendedForOcr: true,

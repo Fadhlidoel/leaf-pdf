@@ -232,7 +232,7 @@ async function renderOrientedSourceCanvas(
     canvas.height = outH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
-      throw new Error('Canvas 2D context tidak tersedia untuk transformasi perspektif.');
+      throw new Error('Konteks kanvas 2D tidak tersedia untuk transformasi perspektif.');
     }
 
     ctx.save();
@@ -397,7 +397,7 @@ export async function warpScanImagePerspective(
     const srcH = srcCanvas.height;
     const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
     if (!srcCtx) {
-      throw new Error('Canvas 2D context tidak tersedia untuk membaca piksel sumber.');
+      throw new Error('Konteks kanvas 2D tidak tersedia untuk membaca piksel sumber.');
     }
 
     const srcCorners: [PixelPoint, PixelPoint, PixelPoint, PixelPoint] = [
@@ -418,7 +418,7 @@ export async function warpScanImagePerspective(
     dstCanvas.height = dstH;
     const dstCtx = dstCanvas.getContext('2d');
     if (!dstCtx) {
-      throw new Error('Canvas 2D context tidak tersedia untuk menulis hasil koreksi perspektif.');
+      throw new Error('Konteks kanvas 2D tidak tersedia untuk menulis hasil koreksi perspektif.');
     }
 
     const dstImageData = dstCtx.createImageData(dstW, dstH);

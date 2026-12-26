@@ -2,6 +2,24 @@ export type DesktopToolId = 'ghostscript' | 'libreoffice' | 'qpdf';
 
 export type DesktopRuntimeMode = 'web' | 'tauri';
 
+export type OfficeEngineKind = 'ms-office' | 'libreoffice-portable' | 'libreoffice-system';
+
+export type OfficeEngineDownloadStage =
+  | 'downloading'
+  | 'extracting'
+  | 'verifying'
+  | 'done'
+  | 'canceled'
+  | 'error';
+
+export interface OfficeEngineDownloadProgress {
+  stage: OfficeEngineDownloadStage;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  message: string;
+}
+
 export interface DesktopToolStatus {
   tool: DesktopToolId;
   available: boolean;
@@ -10,6 +28,11 @@ export interface DesktopToolStatus {
   binaryPath?: string;
   /** Human-readable status or fallback explanation when unavailable */
   reason?: string;
+  engineKind?: OfficeEngineKind | string;
+  engineLabel?: string;
+  downloadable?: boolean;
+  downloadSizeMb?: number;
+  extractedSizeMb?: number;
 }
 
 export type GhostscriptPreset = 'screen' | 'ebook' | 'printer' | 'prepress';
@@ -92,4 +115,8 @@ export interface DesktopToolBridgeAdapter {
   compressWithGhostscript(request: GhostscriptCompressRequest): Promise<GhostscriptCompressResult>;
   convertOfficeToPdf(request: OfficeToPdfRequest): Promise<OfficeConvertResult>;
   convertPdfToOffice(request: PdfToOfficeRequest): Promise<OfficeConvertResult>;
+  downloadOfficeEngine?(
+    onProgress?: (progress: OfficeEngineDownloadProgress) => void,
+  ): Promise<DesktopToolStatus>;
+  cancelOfficeEngineDownload?(): Promise<void>;
 }

@@ -385,7 +385,7 @@ async function renderFilteredPageCanvas(
     canvas.height = outH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
-      throw new Error('Canvas 2D context tidak tersedia untuk menerapkan filter dokumen.');
+      throw new Error('Konteks kanvas 2D tidak tersedia untuk menerapkan filter dokumen.');
     }
 
     ctx.fillStyle = '#ffffff';
@@ -498,14 +498,14 @@ export async function renderScanFilterPreview(
 
 export function buildSuggestedScanPdfFileName(pages: ScanPageItem[]): string {
   if (pages.length === 1) {
-    const base = pages[0].name.replace(/\.[^.]+$/, '').trim() || 'dokumen-scan';
-    return normalizePdfFileName(`${base}-scan.pdf`, 'hasil-scan.pdf');
+    const base = pages[0].name.replace(/\.[^.]+$/, '').trim() || 'dokumen-pindai';
+    return normalizePdfFileName(`${base}-pindai.pdf`, 'hasil-pindai.pdf');
   }
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
-  return normalizePdfFileName(`scan-dokumen-${y}${m}${d}.pdf`, 'hasil-scan.pdf');
+  return normalizePdfFileName(`pindai-dokumen-${y}${m}${d}.pdf`, 'hasil-pindai.pdf');
 }
 
 /**
@@ -575,7 +575,7 @@ export async function exportScanPagesToPdf(
     totalPages,
     currentPage: totalPages,
     percent: 88,
-    label: 'Menyusun dokumen PDF hasil scan...',
+    label: 'Menyusun dokumen PDF hasil pindai...',
   });
 
   const pdfResult = await convertImagesToPdf(imageSources, {
@@ -589,7 +589,7 @@ export async function exportScanPagesToPdf(
     totalPages,
     currentPage: totalPages,
     percent: 100,
-    label: 'Dokumen PDF hasil scan siap disimpan.',
+    label: 'Dokumen PDF hasil pindai siap disimpan.',
   });
 
   return {

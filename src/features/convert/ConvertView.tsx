@@ -53,25 +53,25 @@ const TARGET_FORMAT_OPTIONS: Array<{
 }> = [
   {
     id: 'png',
-    title: 'PNG Images (.png)',
-    description: 'Lossless high-clarity images (bundled in .zip for multi-page PDF)',
+    title: 'Gambar PNG (.png)',
+    description: 'Gambar tajam tanpa penurunan kualitas (dikemas .zip untuk multi-halaman)',
   },
   {
     id: 'jpeg',
-    title: 'JPG Images (.jpg)',
-    description: 'Smaller JPEG images suitable for web sharing and slides',
+    title: 'Gambar JPG (.jpg)',
+    description: 'Ukuran file lebih ringan, cocok untuk berbagi dan presentasi',
   },
   {
     id: 'txt',
-    title: 'Plain Text (.txt)',
-    description: 'Extract selectable text offline from PDF pages',
+    title: 'Teks Polos (.txt)',
+    description: 'Ekstrak teks yang dapat disalin dari halaman PDF secara offline',
   },
 ];
 
 const DPI_SCALE_OPTIONS = [
-  { scale: 1, label: '72 DPI (Fast)' },
-  { scale: 2, label: '144 DPI (Recommended)' },
-  { scale: 3, label: '216 DPI (High Detail)' },
+  { scale: 1, label: '72 DPI (Cepat)' },
+  { scale: 2, label: '144 DPI (Direkomendasikan)' },
+  { scale: 3, label: '216 DPI (Detail Tinggi)' },
 ];
 
 function deduplicateFileName(name: string, used: Set<string>): string {
@@ -192,7 +192,7 @@ export function ConvertView({
     try {
       const files = await fileService.openFiles({
         multiple: true,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
       });
       if (files.length > 0) {
         await enqueueOpenedFiles(files);
@@ -370,7 +370,7 @@ export function ConvertView({
                         ...item,
                         status: 'done',
                         progressPercent: 100,
-                        resultSummary: `${txtResult.pageCount} pp · TXT`,
+                        resultSummary: `${txtResult.pageCount} hlm · TXT`,
                         resultHighlight: formatFileSize(txtResult.data.byteLength),
                         output: {
                           fileName,
@@ -449,8 +449,8 @@ export function ConvertView({
                         progressPercent: 100,
                         resultSummary:
                           renderedImages.length === 1
-                            ? `1 pp · ${formatLabel}`
-                            : `${renderedImages.length} pp · ${formatLabel} (.zip)`,
+                            ? `1 hlm · ${formatLabel}`
+                            : `${renderedImages.length} hlm · ${formatLabel} (.zip)`,
                         resultHighlight: formatFileSize(outData.byteLength),
                         output: {
                           fileName: outName,
@@ -488,7 +488,7 @@ export function ConvertView({
                       ...item,
                       status: 'locked',
                       progressPercent: 0,
-                      errorMessage: 'File terkunci password',
+                      errorMessage: 'File terkunci kata sandi',
                     }
                   : item,
               ),
@@ -645,7 +645,7 @@ export function ConvertView({
         }`}
       >
         <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Image → PDF</span>
+        <span>Gambar → PDF</span>
       </button>
 
       <button
@@ -661,7 +661,7 @@ export function ConvertView({
         }`}
       >
         <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Office (LibreOffice)</span>
+        <span>Office ↔ PDF</span>
       </button>
     </div>
   );
@@ -672,9 +672,9 @@ export function ConvertView({
 
     const settingsContent = (
       <>
-        <div className="space-y-2.5" role="radiogroup" aria-label="Target format">
+        <div className="space-y-2.5" role="radiogroup" aria-label="Format tujuan">
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-            Target Format
+            Format Tujuan
           </p>
           <div className="space-y-2">
             {TARGET_FORMAT_OPTIONS.map((opt) => (
@@ -695,7 +695,7 @@ export function ConvertView({
             htmlFor="convert-page-range"
             className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
           >
-            Page Range
+            Rentang Halaman
           </label>
           <input
             id="convert-page-range"
@@ -703,8 +703,8 @@ export function ConvertView({
             disabled={isBatchProcessing}
             value={pageRangeInput}
             onChange={(e) => setPageRangeInput(e.target.value)}
-            placeholder="All pages (e.g. 1-3, 5)"
-            className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
+            placeholder="Semua halaman (mis. 1-3, 5)"
+            className="h-9 w-full rounded-md border border-border-control bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
           />
           <p className="text-[11px] text-text-muted">
             Kosongkan untuk mengonversi seluruh halaman pada setiap file PDF.
@@ -717,14 +717,14 @@ export function ConvertView({
               htmlFor="convert-dpi-select"
               className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
             >
-              Image Resolution
+              Resolusi Gambar
             </label>
             <select
               id="convert-dpi-select"
               disabled={isBatchProcessing}
               value={imageScale}
               onChange={(e) => setImageScale(Number(e.target.value))}
-              className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 text-[12px] text-text focus:border-accent disabled:opacity-45"
+              className="h-9 w-full rounded-md border border-border-control bg-surface-elevated px-3 text-[12px] text-text focus:border-accent disabled:opacity-45"
             >
               {DPI_SCALE_OPTIONS.map((opt) => (
                 <option key={opt.scale} value={opt.scale}>
@@ -748,18 +748,18 @@ export function ConvertView({
 
     return (
       <BatchQueueWorkspace
-        title="Convert PDF"
-        subtitle="Batch convert PDF documents to PNG, JPG, or Plain Text offline"
-        settingsTitle="Conversion Settings"
-        resultColumnHeader="Output"
-        dropzoneTitle="Drop PDF files here to convert"
+        title="Konversi PDF"
+        subtitle="Ubah dokumen PDF ke PNG, JPG, TXT, atau sebaliknya secara lokal"
+        settingsTitle="Pengaturan Konversi"
+        resultColumnHeader="Hasil"
+        dropzoneTitle="Lepaskan file PDF ke sini untuk dikonversi"
         dropzoneDescription="Konversi satu atau banyak file PDF ke gambar PNG/JPG atau teks (.txt) secara lokal."
         topSlot={modeSwitcher}
         items={items}
         isProcessing={isBatchProcessing}
         settingsContent={settingsContent}
         summaryHighlight={
-          totalConvertedPages > 0 ? `${totalConvertedPages} pages exported` : null
+          totalConvertedPages > 0 ? `${totalConvertedPages} halaman diekspor` : null
         }
         onAddFilesClick={() => void handleBrowseFiles()}
         onDropFiles={(files, paths) => void handleDropFiles(files, paths)}
@@ -796,6 +796,7 @@ export function ConvertView({
   return (
     <OfficeConvertPanel
       topSlot={modeSwitcher}
+      onOpenConvertedDocument={onOpenConvertedDocument}
       onSwitchToImageToPdf={() => setDirection('image-to-pdf')}
       onSwitchToPdfToImage={() => setDirection('pdf-to-image')}
     />

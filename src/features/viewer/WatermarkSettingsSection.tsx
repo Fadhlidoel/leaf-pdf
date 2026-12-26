@@ -37,7 +37,7 @@ const ROTATION_PRESETS = [-45, 0, 45] as const;
 
 const POSITION_OPTIONS: Array<{ value: WatermarkPosition; label: string }> = [
   { value: 'center', label: 'Tengah' },
-  { value: 'tile', label: 'Tile' },
+  { value: 'tile', label: 'Berulang' },
 ];
 
 const PAGE_MODE_OPTIONS: Array<{ value: WatermarkPageMode; label: string }> = [
@@ -65,7 +65,7 @@ export function WatermarkSettingsSection({
               <p className="text-sm font-medium text-text">Belum ada watermark</p>
               <p className="text-xs leading-relaxed text-text-secondary">
                 Tambahkan watermark teks atau gambar secara lokal. Watermark hanya diterapkan saat
-                kamu mengaktifkannya di sini.
+                Anda mengaktifkannya di sini.
               </p>
             </div>
           </div>
@@ -153,9 +153,9 @@ export function WatermarkSettingsSection({
               id="wm-text-content"
               rows={2}
               value={watermark.text}
-              placeholder="Contoh: RAHASIA atau DRAFT"
+              placeholder="Contoh: RAHASIA atau DRAF"
               onChange={(event) => onUpdateWatermark({ text: event.target.value })}
-              className="w-full rounded-md border border-border bg-base px-2.5 py-2 text-sm text-text placeholder:text-text-secondary focus:border-accent"
+              className="w-full rounded-md border border-border-control bg-base px-2.5 py-2 text-sm text-text placeholder:text-text-secondary focus:border-accent"
             />
           </div>
 
@@ -401,7 +401,7 @@ export function WatermarkSettingsSection({
               value={watermark.pageRange}
               placeholder={`Contoh: 1-${Math.min(3, totalPages)}, ${totalPages}`}
               onChange={(event) => onUpdateWatermark({ pageRange: event.target.value })}
-              className="w-full rounded-md border border-border bg-base px-2.5 py-2 font-mono-tabular text-xs text-text placeholder:font-sans placeholder:text-text-secondary focus:border-accent"
+              className="w-full rounded-md border border-border-control bg-base px-2.5 py-2 font-mono-tabular text-xs text-text placeholder:font-sans placeholder:text-text-secondary focus:border-accent"
             />
           </div>
         )}

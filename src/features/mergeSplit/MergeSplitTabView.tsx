@@ -72,7 +72,7 @@ export function MergeSplitTabView({
             : 'text-text-secondary hover:bg-hover hover:text-text'
         }`}
       >
-        Merge
+        Gabung
       </button>
       <button
         type="button"
@@ -85,7 +85,7 @@ export function MergeSplitTabView({
             : 'text-text-secondary hover:bg-hover hover:text-text'
         }`}
       >
-        Split
+        Pisah
       </button>
     </div>
   );

@@ -42,9 +42,9 @@ export function extractLocationFromPath(rawPath?: string | null): string | undef
  * Extracts the leaf folder name from a directory path (e.g. "D:\\Docs\\Financials" -> "Financials").
  */
 export function extractFolderName(locationPath?: string | null): string {
-  if (!locationPath) return 'Local Device';
+  if (!locationPath) return 'Perangkat Lokal';
   const cleaned = locationPath.trim().replace(/[\\/]+$/, '');
-  if (!cleaned) return 'Local Device';
+  if (!cleaned) return 'Perangkat Lokal';
 
   const sepIdx = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
   if (sepIdx < 0) return cleaned;

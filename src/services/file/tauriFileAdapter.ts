@@ -53,19 +53,19 @@ export function buildSaveFilters(options: SaveFileOptions): FileFilter[] {
   const mime = (options.mimeType ?? '').toLowerCase();
 
   if (lower.endsWith('.pdf') || mime.includes('pdf')) {
-    return [{ name: 'PDF Document', extensions: ['pdf'] }];
+    return [{ name: 'Dokumen PDF', extensions: ['pdf'] }];
   }
   if (lower.endsWith('.zip') || mime.includes('zip')) {
-    return [{ name: 'ZIP Archive', extensions: ['zip'] }];
+    return [{ name: 'Arsip ZIP', extensions: ['zip'] }];
   }
   if (lower.endsWith('.png') || mime === 'image/png') {
-    return [{ name: 'PNG Image', extensions: ['png'] }];
+    return [{ name: 'Gambar PNG', extensions: ['png'] }];
   }
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || mime === 'image/jpeg') {
-    return [{ name: 'JPEG Image', extensions: ['jpg', 'jpeg'] }];
+    return [{ name: 'Gambar JPEG', extensions: ['jpg', 'jpeg'] }];
   }
   if (lower.endsWith('.txt') || mime.startsWith('text/plain')) {
-    return [{ name: 'Text Document', extensions: ['txt'] }];
+    return [{ name: 'Dokumen Teks', extensions: ['txt'] }];
   }
   return [];
 }

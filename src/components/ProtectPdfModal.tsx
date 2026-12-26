@@ -36,6 +36,7 @@ export function ProtectPdfModal({
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -60,6 +61,29 @@ export function ProtectPdfModal({
       if (event.key === 'Escape' && !isProcessing) {
         event.preventDefault();
         onClose();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -137,6 +161,7 @@ export function ProtectPdfModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="protect-pdf-modal-title"
@@ -202,7 +227,7 @@ export function ProtectPdfModal({
                 }}
                 placeholder="Minimal 4 karakter"
                 autoComplete="new-password"
-                className="min-h-[40px] w-full rounded-md border border-border bg-base pr-10 pl-3 text-sm text-text placeholder:text-text-secondary focus:border-accent disabled:opacity-60"
+                className="h-9 w-full rounded-md border border-border-control bg-base pr-10 pl-3 text-sm text-text placeholder:text-text-muted focus:border-accent disabled:opacity-60"
               />
               <button
                 type="button"
@@ -238,7 +263,7 @@ export function ProtectPdfModal({
               }}
               placeholder="Ulangi kata sandi"
               autoComplete="new-password"
-              className="min-h-[40px] w-full rounded-md border border-border bg-base px-3 text-sm text-text placeholder:text-text-secondary focus:border-accent disabled:opacity-60"
+              className="h-9 w-full rounded-md border border-border-control bg-base px-3 text-sm text-text placeholder:text-text-muted focus:border-accent disabled:opacity-60"
             />
           </div>
 
@@ -253,7 +278,7 @@ export function ProtectPdfModal({
                 checked={allowPrinting}
                 disabled={isProcessing}
                 onChange={(event) => setAllowPrinting(event.target.checked)}
-                className="h-4 w-4 rounded border-border accent-accent"
+                className="h-4 w-4 rounded border-border-control accent-accent"
               />
               <span>Izinkan mencetak dokumen</span>
             </label>
@@ -263,7 +288,7 @@ export function ProtectPdfModal({
                 checked={allowCopying}
                 disabled={isProcessing}
                 onChange={(event) => setAllowCopying(event.target.checked)}
-                className="h-4 w-4 rounded border-border accent-accent"
+                className="h-4 w-4 rounded border-border-control accent-accent"
               />
               <span>Izinkan menyalin teks & gambar</span>
             </label>
@@ -273,7 +298,7 @@ export function ProtectPdfModal({
                 checked={allowModifying}
                 disabled={isProcessing}
                 onChange={(event) => setAllowModifying(event.target.checked)}
-                className="h-4 w-4 rounded border-border accent-accent"
+                className="h-4 w-4 rounded border-border-control accent-accent"
               />
               <span>Izinkan modifikasi dokumen</span>
             </label>
@@ -294,7 +319,7 @@ export function ProtectPdfModal({
               disabled={isProcessing}
               onChange={(event) => setFileName(event.target.value)}
               placeholder={defaultFileName}
-              className="min-h-[40px] w-full rounded-md border border-border bg-base px-3 font-mono-tabular text-sm text-text placeholder:text-text-secondary focus:border-accent disabled:opacity-60"
+              className="h-9 w-full rounded-md border border-border-control bg-base px-3 font-mono-tabular text-sm text-text placeholder:text-text-muted focus:border-accent disabled:opacity-60"
             />
           </div>
 

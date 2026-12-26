@@ -14,7 +14,7 @@ interface StoredRecentFileRecord extends RecentFileEntry {
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
-      reject(new Error('Penyimpanan lokal IndexedDB tidak tersedia di browser ini.'));
+      reject(new Error('Penyimpanan lokal tidak tersedia di peramban ini.'));
       return;
     }
 

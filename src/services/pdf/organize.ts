@@ -57,7 +57,7 @@ export function hasPageOrganizationChanges(
 
 export function buildOrganizedPdfFileName(sourceName: string): string {
   const baseName = stripPdfExtension(sourceName);
-  return normalizePdfFileName(`${baseName}-edited.pdf`);
+  return normalizePdfFileName(`${baseName}-diedit.pdf`);
 }
 
 /**

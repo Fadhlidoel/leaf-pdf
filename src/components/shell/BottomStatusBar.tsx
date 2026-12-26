@@ -1,4 +1,4 @@
-import { BookOpen } from 'lucide-react';
+import { BookOpen, Loader2 } from 'lucide-react';
 import { getSaveTerminology } from '../../utils/platform.ts';
 import type { ShellTabDescriptor, StatusBarViewerInfo } from './types.ts';
 
@@ -25,20 +25,17 @@ export function BottomStatusBar({
       {/* Left: Engine indicator & background job status */}
       <div className="flex min-w-0 items-center gap-2.5">
         <span className="inline-flex shrink-0 items-center gap-1.5 text-text-secondary">
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 rounded-full ${
-              activeJob ? 'bg-accent animate-pulse' : 'bg-success'
-            }`}
-          />
+          {activeJob ? (
+            <Loader2 className="h-3 w-3 animate-spin text-accent" aria-hidden="true" />
+          ) : (
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-success" />
+          )}
           <span>{engineLabel}</span>
         </span>
 
         {activeJob ? (
           <>
-            <span aria-hidden="true" className="text-border-strong">
-              |
-            </span>
+            <span aria-hidden="true" className="h-3 w-px bg-border" />
             <span className="truncate text-text">
               {activeJob.title}
               {activeJob.progress?.label ? (
@@ -57,9 +54,7 @@ export function BottomStatusBar({
           </>
         ) : tabs.length > 0 ? (
           <>
-            <span aria-hidden="true" className="text-border-strong">
-              |
-            </span>
+            <span aria-hidden="true" className="h-3 w-px bg-border" />
             <span className="font-mono-tabular text-text-muted">
               {tabs.length} tab aktif
             </span>
@@ -87,7 +82,7 @@ export function BottomStatusBar({
             }`}
           >
             <BookOpen className="h-3 w-3" aria-hidden="true" />
-            <span>Reading Mode</span>
+            <span>Mode Baca</span>
           </button>
         )}
 

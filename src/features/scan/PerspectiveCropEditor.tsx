@@ -149,7 +149,7 @@ export function PerspectiveCropEditor({
             renderToCanvas(img, img.naturalWidth, img.naturalHeight);
             resolve();
           };
-          img.onerror = () => reject(new Error('Gagal merender halaman pada kanvas crop.'));
+          img.onerror = () => reject(new Error('Gagal merender halaman pada kanvas potong.'));
           img.src = url;
         });
       } finally {
@@ -350,10 +350,10 @@ export function PerspectiveCropEditor({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
-              Crop &amp; Perspective
+              Potong &amp; Koreksi Perspektif
             </h1>
             <p className="mt-0.5 truncate text-[12px] text-text-secondary" title={activePage.name}>
-              Page {activeIndex + 1} of {pages.length} · {activePage.name}
+              Halaman {activeIndex + 1} dari {pages.length} · {activePage.name}
             </p>
           </div>
 
@@ -361,7 +361,7 @@ export function PerspectiveCropEditor({
             {activePage.isCropped && (
               <div
                 role="tablist"
-                aria-label="Mode tampilan crop"
+                aria-label="Mode tampilan potong"
                 className="inline-flex items-center rounded-md border border-border bg-surface p-0.5 text-xs"
               >
                 <button
@@ -402,7 +402,7 @@ export function PerspectiveCropEditor({
               onClick={onBackToPages}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Kembali ke Scan</span>
+              <span>Kembali ke Pindai</span>
             </Button>
           </div>
         </div>
@@ -470,7 +470,7 @@ export function PerspectiveCropEditor({
                     type="button"
                     disabled={isBusy}
                     aria-label={`${label} (${Math.round(pt.x * 100)}%, ${Math.round(pt.y * 100)}%)`}
-                    title={`${label} — seret atau gunakan tombol panah`}
+                    title={`${label}: seret atau gunakan tombol panah`}
                     onPointerDown={(e) => handleHandlePointerDown(e, key)}
                     onPointerMove={(e) => handleHandlePointerMove(e, key)}
                     onPointerUp={(e) => handleHandlePointerUp(e, key)}
@@ -515,7 +515,7 @@ export function PerspectiveCropEditor({
               className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-elevated px-2.5 text-xs text-text-secondary transition-colors hover:bg-hover hover:text-text disabled:opacity-40"
             >
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Prev</span>
+              <span>Sebelumnya</span>
             </button>
 
             <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
@@ -549,7 +549,7 @@ export function PerspectiveCropEditor({
               onClick={() => handleSwitchPage(pages[activeIndex + 1].id)}
               className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-elevated px-2.5 text-xs text-text-secondary transition-colors hover:bg-hover hover:text-text disabled:opacity-40"
             >
-              <span>Next</span>
+              <span>Berikutnya</span>
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
@@ -561,10 +561,10 @@ export function PerspectiveCropEditor({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-5 py-4">
           <div className="flex items-center gap-2">
             <Crop className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
-            <h2 className="text-[14px] font-semibold text-text">Crop Settings</h2>
+            <h2 className="text-[14px] font-semibold text-text">Pengaturan Potong</h2>
           </div>
           <span className="font-mono-tabular text-[11px] text-text-muted">
-            {croppedCount}/{pages.length} cropped
+            {croppedCount}/{pages.length} dipotong
           </span>
         </div>
 
@@ -595,7 +595,7 @@ export function PerspectiveCropEditor({
           {/* Quick Corner Detection */}
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Corner Detection
+              Deteksi Sudut
             </p>
             <div className="grid grid-cols-2 gap-2">
               <Button
@@ -608,12 +608,12 @@ export function PerspectiveCropEditor({
                 {isDetecting ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden="true" />
-                    <span>Detecting...</span>
+                    <span>Mendeteksi...</span>
                   </>
                 ) : (
                   <>
                     <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Auto-Detect</span>
+                    <span>Deteksi Otomatis</span>
                   </>
                 )}
               </Button>
@@ -630,7 +630,7 @@ export function PerspectiveCropEditor({
                 className="px-2.5 text-xs"
               >
                 <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Full Frame</span>
+                <span>Bingkai Penuh</span>
               </Button>
             </div>
           </div>
@@ -638,7 +638,7 @@ export function PerspectiveCropEditor({
           {/* Orientation */}
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Orientation
+              Orientasi
             </p>
             <div className="grid grid-cols-2 gap-2">
               <Button
@@ -652,7 +652,7 @@ export function PerspectiveCropEditor({
                 className="px-2.5 text-xs"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Rotate Left</span>
+                <span>Putar Kiri</span>
               </Button>
               <Button
                 variant="secondary"
@@ -665,7 +665,7 @@ export function PerspectiveCropEditor({
                 className="px-2.5 text-xs"
               >
                 <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Rotate Right</span>
+                <span>Putar Kanan</span>
               </Button>
             </div>
           </div>
@@ -679,7 +679,7 @@ export function PerspectiveCropEditor({
               >
                 <div className="flex items-center gap-1.5 font-medium text-success">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Perspective Applied</span>
+                  <span>Perspektif Diterapkan</span>
                 </div>
                 <p className="font-mono-tabular text-[11px] text-text-secondary">
                   {activePage.croppedWidth} × {activePage.croppedHeight} px ·{' '}
@@ -697,14 +697,14 @@ export function PerspectiveCropEditor({
                 }}
                 className="w-full text-xs"
               >
-                Reset to Original Photo
+                Kembalikan ke Foto Asli
               </Button>
             </div>
           )}
 
           {/* Subtle Keyboard Hint Card */}
           <div className="rounded-lg border border-border bg-base p-3.5 text-[11px] leading-relaxed text-text-secondary">
-            <p className="font-semibold uppercase tracking-[0.06em] text-text-muted">Tips</p>
+            <p className="font-semibold uppercase tracking-[0.06em] text-text-muted">Petunjuk</p>
             <p className="mt-1.5">
               Seret 4 titik sudut lime ke ujung dokumen. Gunakan tombol panah keyboard untuk
               menggeser presisi (±0.5%), atau tahan <kbd className="font-mono-tabular text-text">Shift</kbd> untuk langkah lebih cepat (±2%).
@@ -721,7 +721,7 @@ export function PerspectiveCropEditor({
             onClick={onProceedToFilter}
             className="flex-1 px-3 text-xs"
           >
-            Cancel
+            Batal
           </Button>
           <Button
             variant="primary"
@@ -733,12 +733,12 @@ export function PerspectiveCropEditor({
             {isWarping ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                <span>Applying...</span>
+                <span>Menerapkan...</span>
               </>
             ) : (
               <>
                 <Crop className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{activePage.isCropped ? 'Re-Apply Crop' : 'Apply Crop'}</span>
+                <span>{activePage.isCropped ? 'Terapkan Ulang' : 'Terapkan Potong'}</span>
               </>
             )}
           </Button>

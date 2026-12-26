@@ -486,7 +486,7 @@ export function PdfViewer({
         if (!isCancelled) {
           setLoadState({
             status: 'error',
-            message: `Gagal memuat "${openedDoc.name}" di viewer. Pastikan file PDF tidak rusak.`,
+            message: `Gagal memuat "${openedDoc.name}" di penampil. Pastikan file PDF tidak rusak.`,
           });
         }
       }
@@ -923,7 +923,7 @@ export function PdfViewer({
     try {
       const files = await fileService.openFiles({
         multiple: false,
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+        filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg'] }],
       });
       const file = files[0];
       if (!file) return;
@@ -967,7 +967,7 @@ export function PdfViewer({
     try {
       const files = await fileService.openFiles({
         multiple: false,
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+        filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg'] }],
       });
       const file = files[0];
       if (!file) return;
@@ -1762,7 +1762,7 @@ export function PdfViewer({
       },
       {
         id: 'undo-organize',
-        label: 'Urungkan perubahan halaman (Undo)',
+        label: 'Urungkan perubahan halaman',
         group: 'Riwayat',
         keywords: ['undo', 'urungkan', 'batal'],
         shortcut: ['Ctrl', 'Z'],
@@ -1772,7 +1772,7 @@ export function PdfViewer({
       },
       {
         id: 'redo-organize',
-        label: 'Ulangi perubahan halaman (Redo)',
+        label: 'Ulangi perubahan halaman',
         group: 'Riwayat',
         keywords: ['redo', 'ulangi'],
         shortcut: ['Ctrl', 'Y'],
@@ -1880,9 +1880,9 @@ export function PdfViewer({
       },
       {
         id: 'back-home',
-        label: 'Kembali ke halaman Home',
+        label: 'Kembali ke Beranda',
         group: 'Dokumen',
-        keywords: ['home', 'tutup', 'close'],
+        keywords: ['home', 'beranda', 'tutup', 'close'],
         icon: ArrowLeft,
         onSelect: handleRequestClose,
       },
@@ -1930,7 +1930,7 @@ export function PdfViewer({
       return;
     }
     report({
-      pageSummary: `Page ${clampedCurrentPage} / ${totalPages}`,
+      pageSummary: `Halaman ${clampedCurrentPage} / ${totalPages}`,
       zoomPercent: Math.round(scale * 100),
       readingMode,
       onToggleReadingMode: toggleReadingMode,
@@ -2189,7 +2189,11 @@ export function PdfViewer({
             )}
 
             {loadState.status === 'ready' && organizedPages.length > 0 && !isOrganizeMode && (
-              <div className="flex min-w-max flex-col items-center gap-6 px-4 pt-16 pb-24 sm:px-6">
+              <div
+                className={`flex min-w-max flex-col items-center gap-6 pt-16 pb-24 ${
+                  isSidebarOpen ? 'px-6' : 'pl-10 pr-6'
+                }`}
+              >
                 {organizedPages.map((spec, index) => (
                   <PdfPageCanvas
                     key={spec.id}

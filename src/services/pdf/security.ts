@@ -98,7 +98,7 @@ async function runQpdfInWorker(
 
     worker.onerror = (event) => {
       cleanup();
-      reject(new Error(event.message || 'Gagal menjalankan qpdf-wasm di Web Worker.'));
+      reject(new Error(event.message || 'Gagal menjalankan mesin keamanan PDF.'));
     };
 
     const request: QpdfWorkerRequest = {
@@ -253,6 +253,10 @@ const qpdfWasmBackend: PdfSecurityBackend = {
 };
 
 let activeSecurityBackend: PdfSecurityBackend = qpdfWasmBackend;
+
+export function getWasmSecurityBackend(): PdfSecurityBackend {
+  return qpdfWasmBackend;
+}
 
 export function setPdfSecurityBackend(backend: PdfSecurityBackend): void {
   activeSecurityBackend = backend;

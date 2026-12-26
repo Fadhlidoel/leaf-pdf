@@ -29,6 +29,7 @@ export function UnsavedChangesModal({
   onDiscard,
   onSave,
 }: UnsavedChangesModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -53,6 +54,29 @@ export function UnsavedChangesModal({
       if (event.key === 'Escape' && !isSaving) {
         event.preventDefault();
         onCancel();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -71,6 +95,7 @@ export function UnsavedChangesModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="unsaved-modal-title"
@@ -107,7 +132,7 @@ export function UnsavedChangesModal({
             disabled={isSaving}
             onClick={onCancel}
             aria-label="Tutup dialog konfirmasi"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface hover:text-text disabled:opacity-40"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -120,25 +145,27 @@ export function UnsavedChangesModal({
         )}
 
         <div className="flex flex-col-reverse gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-end">
-          <button
+          <Button
             ref={cancelBtnRef}
-            type="button"
+            variant="secondary"
+            size="md"
             disabled={isSaving}
             onClick={onCancel}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-border bg-base px-4 py-2 text-sm font-medium text-text transition-colors duration-150 hover:bg-surface-elevated active:bg-border/60 disabled:opacity-60 sm:w-auto"
+            className="w-full sm:w-auto"
           >
             Batal
-          </button>
+          </Button>
 
-          <button
-            type="button"
+          <Button
+            variant="danger"
+            size="md"
             disabled={isSaving}
             onClick={onDiscard}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-error/40 bg-error/10 px-4 py-2 text-sm font-medium text-error transition-colors hover:bg-error/20 disabled:opacity-50 sm:w-auto"
+            className="w-full sm:w-auto"
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
             <span>{discardLabel}</span>
-          </button>
+          </Button>
 
           {canSave && onSave && (
             <Button

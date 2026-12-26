@@ -83,16 +83,16 @@ export function FloatingToolPill({
   }
 
   const toolBtnBase =
-    'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors duration-150 disabled:opacity-35';
+    'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] font-medium transition-colors duration-150 disabled:opacity-35 2xl:px-2.5';
   const iconBtnBase =
-    'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface hover:text-text active:bg-base disabled:opacity-35';
+    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface hover:text-text active:bg-base disabled:opacity-35';
 
   return (
     <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex justify-center">
       <div
         role="toolbar"
         aria-label={activeFeature === 'edit' ? 'Alat edit PDF' : 'Alat lihat PDF'}
-        className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface-elevated px-1.5 py-1 shadow-floating"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-surface-elevated px-1.5 py-1 shadow-floating"
       >
         {activeFeature === 'edit' ? (
           <>
@@ -114,7 +114,7 @@ export function FloatingToolPill({
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="hidden md:inline">{tool.label}</span>
+                  <span className="hidden 2xl:inline">{tool.label}</span>
                 </button>
               );
             })}
@@ -126,7 +126,7 @@ export function FloatingToolPill({
               onClick={onUndo}
               disabled={!canUndo || isSaving}
               aria-label="Urungkan perubahan"
-              title="Undo (Ctrl+Z)"
+              title="Urungkan (Ctrl+Z)"
               className={iconBtnBase}
             >
               <Undo2 className="h-4 w-4" aria-hidden="true" />
@@ -136,7 +136,7 @@ export function FloatingToolPill({
               onClick={onRedo}
               disabled={!canRedo || isSaving}
               aria-label="Ulangi perubahan"
-              title="Redo (Ctrl+Y)"
+              title="Ulangi (Ctrl+Y)"
               className={iconBtnBase}
             >
               <Redo2 className="h-4 w-4" aria-hidden="true" />
@@ -157,7 +157,7 @@ export function FloatingToolPill({
               }`}
             >
               <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="hidden xl:inline">Atur halaman</span>
+              <span className="hidden 2xl:inline">Atur halaman</span>
             </button>
 
             {onOpenProtectPdf && (
@@ -170,7 +170,7 @@ export function FloatingToolPill({
                 className={`${toolBtnBase} text-text-secondary hover:bg-surface hover:text-text active:bg-base`}
               >
                 <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="hidden xl:inline">Kunci</span>
+                <span className="hidden 2xl:inline">Kunci</span>
               </button>
             )}
           </>

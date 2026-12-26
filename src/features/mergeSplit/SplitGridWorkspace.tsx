@@ -120,7 +120,7 @@ export function SplitGridWorkspace({
     const busy = isExportingAll || exportingPartIdx !== null;
     onProgressChange?.({
       isProcessing: busy,
-      label: busy ? 'Splitting...' : undefined,
+      label: busy ? 'Memisahkan...' : undefined,
     });
   }, [exportingPartIdx, isExportingAll, onProgressChange]);
 
@@ -187,7 +187,7 @@ export function SplitGridWorkspace({
     try {
       const files = await fileService.openFiles({
         multiple: false,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
       });
       if (files[0]) {
         await loadOpenedPdf(files[0]);
@@ -291,8 +291,8 @@ export function SplitGridWorkspace({
 
       const computed: ComputedSplitPart[] = groups.map((pages, idx) => ({
         index: idx,
-        label: `Part ${idx + 1}`,
-        fileName: normalizePdfFileName(`${source.baseName}_Part_${idx + 1}.pdf`),
+        label: `Bagian ${idx + 1}`,
+        fileName: normalizePdfFileName(`${source.baseName}_Bagian_${idx + 1}.pdf`),
         pages,
         rangeText: formatPageNumbersAsRange(pages),
       }));
@@ -315,8 +315,8 @@ export function SplitGridWorkspace({
 
       const computed: ComputedSplitPart[] = groups.map((pages, idx) => ({
         index: idx,
-        label: `Part ${idx + 1}`,
-        fileName: normalizePdfFileName(`${source.baseName}_Part_${idx + 1}.pdf`),
+        label: `Bagian ${idx + 1}`,
+        fileName: normalizePdfFileName(`${source.baseName}_Bagian_${idx + 1}.pdf`),
         pages,
         rangeText: formatPageNumbersAsRange(pages),
       }));
@@ -342,8 +342,8 @@ export function SplitGridWorkspace({
 
       const computed: ComputedSplitPart[] = parsed.groups.map((pages, idx) => ({
         index: idx,
-        label: `Part ${idx + 1}`,
-        fileName: normalizePdfFileName(`${source.baseName}_Part_${idx + 1}.pdf`),
+        label: `Bagian ${idx + 1}`,
+        fileName: normalizePdfFileName(`${source.baseName}_Bagian_${idx + 1}.pdf`),
         pages,
         rangeText: formatPageNumbersAsRange(pages),
       }));
@@ -368,8 +368,8 @@ export function SplitGridWorkspace({
       parts: [
         {
           index: 0,
-          label: 'Extracted',
-          fileName: normalizePdfFileName(`${source.baseName}_extracted.pdf`),
+          label: 'Hasil Ekstrak',
+          fileName: normalizePdfFileName(`${source.baseName}_ekstrak.pdf`),
           pages: sortedSelected,
           rangeText: formatPageNumbersAsRange(sortedSelected),
         },
@@ -517,7 +517,9 @@ export function SplitGridWorkspace({
             className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-accent bg-base/88"
           >
             <div className="text-center">
-              <p className="text-sm font-semibold text-text">Drop PDF to replace split source</p>
+              <p className="text-sm font-semibold text-text">
+                Lepaskan PDF untuk mengganti dokumen sumber
+              </p>
             </div>
           </div>
         )}
@@ -526,12 +528,12 @@ export function SplitGridWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
-              Merge &amp; Split
+              Gabung &amp; Pisah
             </h1>
             <p className="mt-0.5 text-[12px] text-text-secondary">
               {method === 'extract'
-                ? 'Click page thumbnails to select pages to extract'
-                : 'Click between pages to insert cut points'}
+                ? 'Klik gambar halaman untuk memilih halaman yang akan diekstrak'
+                : 'Klik celah antar halaman untuk menentukan titik potong'}
             </p>
           </div>
 
@@ -549,7 +551,7 @@ export function SplitGridWorkspace({
                 ) : (
                   <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                <span>Change PDF</span>
+                <span>Ganti PDF</span>
               </Button>
             )}
           </div>
@@ -558,9 +560,9 @@ export function SplitGridWorkspace({
         {/* Empty State or Visual Split Grid */}
         {!source ? (
           <ToolInputDropzone
-            title="Drop a PDF file here to split"
+            title="Lepaskan 1 file PDF ke sini untuk dipisah"
             description="Potong PDF secara visual dengan klik celah antar halaman, berdasarkan rentang, setiap N halaman, atau ekstrak halaman terpilih."
-            browseLabel="Browse PDF File"
+            browseLabel="Pilih File PDF"
             isDragActive={isDragActive}
             showRecentFiles
             onBrowseFiles={() => void handlePickPdf()}
@@ -596,26 +598,22 @@ export function SplitGridWorkspace({
                     <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-2">
                       {method === 'extract' ? (
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                          className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium ${
                             isExtractSelected
                               ? 'bg-[var(--accent-soft)] text-accent'
                               : 'border border-border bg-surface-elevated text-text-muted'
                           }`}
                         >
                           {isExtractSelected && <Check className="h-3 w-3" aria-hidden="true" />}
-                          <span>{isExtractSelected ? 'Selected' : 'Skip'}</span>
+                          <span>{isExtractSelected ? 'Dipilih' : 'Lewati'}</span>
                         </span>
                       ) : partLabel ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[11px] font-medium text-text">
-                          <span
-                            aria-hidden="true"
-                            className="h-1.5 w-1.5 rounded-full bg-accent"
-                          />
-                          <span>{partLabel}</span>
+                        <span className="inline-flex items-center rounded-md border border-border bg-surface-elevated px-2 py-0.5 text-[11px] font-medium text-text">
+                          {partLabel}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center rounded-full border border-border bg-base px-2 py-0.5 text-[11px] text-text-muted">
-                          Excluded
+                        <span className="inline-flex items-center rounded-md border border-border bg-base px-2 py-0.5 text-[11px] text-text-muted">
+                          Dikecualikan
                         </span>
                       )}
 
@@ -625,8 +623,8 @@ export function SplitGridWorkspace({
                           e.stopPropagation();
                           setZoomPageNumber(pageNum);
                         }}
-                        aria-label={`Zoom preview halaman ${pageNum}`}
-                        title="Zoom Preview"
+                        aria-label={`Pratinjau perbesar halaman ${pageNum}`}
+                        title="Pratinjau Perbesar"
                         className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text-muted opacity-0 transition-opacity duration-150 hover:bg-hover hover:text-accent group-hover:opacity-100 focus-visible:opacity-100"
                       >
                         <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
@@ -641,7 +639,7 @@ export function SplitGridWorkspace({
                     {/* Footer */}
                     <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-[11px] text-text-secondary">
                       <span className="shrink-0 font-mono-tabular font-medium text-text">
-                        Page {pageNum}
+                        Halaman {pageNum}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-right text-text-muted">
                         {source.name}
@@ -671,7 +669,7 @@ export function SplitGridWorkspace({
                             ? `Hapus pemotongan setelah halaman ${pageNum}`
                             : `Potong di sini setelah halaman ${pageNum}`
                         }
-                        title={hasCutAfter ? 'Click to remove split' : 'Click to split here'}
+                        title={hasCutAfter ? 'Klik untuk hapus potongan' : 'Klik untuk potong di sini'}
                         className={`relative z-10 inline-flex h-7 w-7 items-center justify-center rounded-full bg-accent text-accent-ink shadow-floating transition-all duration-150 hover:bg-accent-hover ${
                           hasCutAfter
                             ? 'scale-100 opacity-100'
@@ -693,40 +691,40 @@ export function SplitGridWorkspace({
       <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-4">
           <SlidersHorizontal className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
-          <h2 className="text-[14px] font-semibold text-text">Split Settings</h2>
+          <h2 className="text-[14px] font-semibold text-text">Pengaturan Pisah</h2>
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           {/* Split Method Radio Cards */}
-          <div className="space-y-2.5" role="radiogroup" aria-label="Split method">
+          <div className="space-y-2.5" role="radiogroup" aria-label="Metode pemisahan">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Split Method
+              Metode Pemisahan
             </p>
             <div className="space-y-2">
               <RadioOptionCard
-                title="Custom Cut Points"
-                description="Click between page thumbnails to create custom splits"
+                title="Titik Potong Manual"
+                description="Klik celah antar halaman untuk membuat pemisahan manual"
                 selected={method === 'custom'}
                 disabled={!source || isExportingAll}
                 onSelect={() => setMethod('custom')}
               />
               <RadioOptionCard
-                title="Split by Range"
-                description="Define output parts via ranges (e.g. 1-3, 4-8)"
+                title="Pisah Berdasarkan Rentang"
+                description="Tentukan bagian output melalui rentang (mis. 1-3, 4-8)"
                 selected={method === 'range'}
                 disabled={!source || isExportingAll}
                 onSelect={() => setMethod('range')}
               />
               <RadioOptionCard
-                title="Every N Pages"
-                description="Split document evenly into fixed-size parts"
+                title="Setiap N Halaman"
+                description="Pisah dokumen secara merata menjadi beberapa bagian tetap"
                 selected={method === 'every-n'}
                 disabled={!source || isExportingAll}
                 onSelect={() => setMethod('every-n')}
               />
               <RadioOptionCard
-                title="Extract Selected"
-                description="Pick individual pages to extract into 1 PDF"
+                title="Ekstrak Halaman Terpilih"
+                description="Pilih halaman tertentu untuk diekstrak menjadi 1 PDF"
                 selected={method === 'extract'}
                 disabled={!source || isExportingAll}
                 onSelect={() => setMethod('extract')}
@@ -741,7 +739,7 @@ export function SplitGridWorkspace({
                 htmlFor="split-range-input"
                 className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
               >
-                Page Ranges
+                Rentang Halaman
               </label>
               <input
                 id="split-range-input"
@@ -749,7 +747,7 @@ export function SplitGridWorkspace({
                 value={rangeInput}
                 onChange={(e) => setRangeInput(e.target.value)}
                 placeholder="1-3, 4-6, 7-10"
-                className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent"
+                className="h-9 w-full rounded-md border border-border-control bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent"
               />
               {rangeError ? (
                 <p className="text-[11px] text-error">{rangeError}</p>
@@ -767,7 +765,7 @@ export function SplitGridWorkspace({
                 htmlFor="split-every-n-input"
                 className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
               >
-                Pages per Part
+                Halaman per Bagian
               </label>
               <input
                 id="split-every-n-input"
@@ -776,7 +774,7 @@ export function SplitGridWorkspace({
                 max={source.numPages}
                 value={everyN}
                 onChange={(e) => setEveryN(Math.max(1, Number.parseInt(e.target.value, 10) || 1))}
-                className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text focus:border-accent"
+                className="h-9 w-full rounded-md border border-border-control bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text focus:border-accent"
               />
             </div>
           )}
@@ -784,7 +782,7 @@ export function SplitGridWorkspace({
           {source && method === 'extract' && (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-base px-3 py-2 text-xs">
               <span className="font-mono-tabular text-text-secondary">
-                {selectedExtractPages.size} of {source.numPages} selected
+                {selectedExtractPages.size} dari {source.numPages} dipilih
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -796,7 +794,7 @@ export function SplitGridWorkspace({
                   }
                   className="text-[11px] font-medium text-accent hover:underline"
                 >
-                  All
+                  Semua
                 </button>
                 <span className="text-border-strong">·</span>
                 <button
@@ -804,7 +802,7 @@ export function SplitGridWorkspace({
                   onClick={() => setSelectedExtractPages(new Set())}
                   className="text-[11px] font-medium text-text-muted hover:text-text"
                 >
-                  Clear
+                  Bersihkan
                 </button>
               </div>
             </div>
@@ -814,7 +812,7 @@ export function SplitGridWorkspace({
           {source && (
             <div className="space-y-2">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-                Output Files ({parts.length})
+                File Output ({parts.length})
               </p>
 
               {parts.length === 0 ? (
@@ -843,8 +841,7 @@ export function SplitGridWorkspace({
                               {part.fileName}
                             </p>
                             <p className="font-mono-tabular text-[11px] text-text-muted">
-                              Pages {part.rangeText} ({part.pages.length}{' '}
-                              {part.pages.length === 1 ? 'page' : 'pages'})
+                              Halaman {part.rangeText} ({part.pages.length} hlm)
                             </p>
                           </div>
                         </div>
@@ -866,9 +863,9 @@ export function SplitGridWorkspace({
                             type="button"
                             disabled={isExportingAll || exportingPartIdx !== null}
                             onClick={() => void handleSaveSinglePart(part, true)}
-                            aria-label={`Buka ${part.fileName} di Viewer`}
-                            title="Open in Viewer"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-text-secondary transition-colors hover:border-border-strong hover:text-accent disabled:opacity-40"
+                            aria-label={`Buka ${part.fileName} di Penampil`}
+                            title="Buka di Penampil"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border-control bg-surface text-text-secondary transition-colors hover:border-border-strong hover:text-accent disabled:opacity-40"
                           >
                             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -884,14 +881,11 @@ export function SplitGridWorkspace({
           {/* Summary Card */}
           <div className="rounded-lg border border-border bg-base p-3.5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Summary
+              Ringkasan
             </p>
             <p className="mt-1.5 font-mono-tabular text-[12px] text-text-secondary">
-              Total:{' '}
-              <span className="font-medium text-text">
-                {parts.length} {parts.length === 1 ? 'part' : 'parts'}
-              </span>{' '}
-              · <span className="font-medium text-text">{totalOutputPages} pages</span> processed
+              Total: <span className="font-medium text-text">{parts.length} bagian</span> ·{' '}
+              <span className="font-medium text-text">{totalOutputPages} halaman</span> diproses
             </p>
           </div>
         </div>
@@ -908,12 +902,12 @@ export function SplitGridWorkspace({
             {isExportingAll ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Splitting PDF...</span>
+                <span>Memisahkan PDF...</span>
               </>
             ) : (
               <span>
                 {parts.length <= 1
-                  ? `${save} Part (${parts.length})`
+                  ? `${save} Bagian (${parts.length})`
                   : `${saveAll} (${parts.length})`}
               </span>
             )}
@@ -927,7 +921,9 @@ export function SplitGridWorkspace({
         pdfDoc={source?.pdfDoc ?? null}
         pageNumber={zoomPageNumber ?? 1}
         title={source?.name ?? ''}
-        subtitle={zoomPageNumber ? `Page ${zoomPageNumber} of ${source?.numPages ?? 0}` : undefined}
+        subtitle={
+          zoomPageNumber ? `Halaman ${zoomPageNumber} dari ${source?.numPages ?? 0}` : undefined
+        }
         onClose={() => setZoomPageNumber(null)}
       />
 

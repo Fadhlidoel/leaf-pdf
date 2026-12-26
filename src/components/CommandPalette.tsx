@@ -19,8 +19,23 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProps) {
+  if (!isOpen) {
+    return null;
+  }
+
+  return <CommandPaletteDialog commands={commands} onClose={onClose} />;
+}
+
+function CommandPaletteDialog({
+  commands,
+  onClose,
+}: {
+  commands: CommandItem[];
+  onClose: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -41,7 +56,6 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
     filteredCommands.length === 0 ? -1 : Math.min(activeIndex, filteredCommands.length - 1);
 
   useEffect(() => {
-    if (!isOpen) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     inputRef.current?.focus();
@@ -53,21 +67,52 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
         prev.focus();
       }
     };
-  }, [isOpen]);
+  }, []);
 
   useEffect(() => {
-    if (!isOpen || clampedActiveIndex < 0) return;
+    function handleWindowKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleWindowKeyDown);
+    return () => window.removeEventListener('keydown', handleWindowKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (clampedActiveIndex < 0) return;
     const container = listRef.current;
     if (!container) return;
     const activeEl = container.querySelector<HTMLElement>(
       `[data-command-index="${clampedActiveIndex}"]`,
     );
     activeEl?.scrollIntoView({ block: 'nearest' });
-  }, [isOpen, clampedActiveIndex]);
-
-  if (!isOpen) {
-    return null;
-  }
+  }, [clampedActiveIndex]);
 
   function handleExecute(command: CommandItem) {
     onClose();
@@ -75,12 +120,6 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-
     if (filteredCommands.length === 0) return;
 
     if (event.key === 'ArrowDown') {
@@ -108,9 +147,10 @@ export function CommandPalette({ isOpen, commands, onClose }: CommandPaletteProp
       onKeyDown={handleKeyDown}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Command Palette"
+        aria-label="Palet Perintah"
         onClick={(event) => event.stopPropagation()}
         className="w-full max-w-lg overflow-hidden rounded-lg border border-border bg-surface-elevated shadow-floating"
       >

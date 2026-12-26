@@ -9,6 +9,7 @@ import {
 import {
   AlertCircle,
   AlertTriangle,
+  CheckCircle2,
   Eye,
   EyeOff,
   FileText,
@@ -73,10 +74,10 @@ export function BatchQueueWorkspace<TMeta = unknown>({
   title,
   subtitle,
   settingsTitle,
-  resultColumnHeader = 'Size Result',
+  resultColumnHeader = 'Hasil Ukuran',
   dropzoneTitle,
   dropzoneDescription,
-  browseLabel = 'Browse Files',
+  browseLabel = 'Pilih File',
   showRecentFiles = true,
   topSlot,
   items,
@@ -227,7 +228,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
           >
             <div className="text-center">
               <p className="text-sm font-semibold text-text">
-                Drop files to add to batch queue
+                Lepaskan file untuk masuk ke antrean
               </p>
               <p className="mt-1 text-xs text-text-secondary">
                 File akan langsung masuk ke antrean.
@@ -249,7 +250,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
             <div className="flex shrink-0 items-center gap-2">
               <Button variant="secondary" size="md" onClick={onAddFilesClick}>
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Add Files</span>
+                <span>Tambah File</span>
               </Button>
               <Button
                 variant="secondary"
@@ -259,7 +260,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                 className="text-text-secondary hover:text-text"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Clear Completed</span>
+                <span>Bersihkan yang Selesai</span>
               </Button>
             </div>
           )}
@@ -286,7 +287,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
               <thead>
                 <tr className="border-b border-border text-[12px] font-medium text-text-muted">
                   <th scope="col" className="px-4 py-2.5 font-medium">
-                    File name
+                    Nama File
                   </th>
                   <th scope="col" className="w-44 px-4 py-2.5 font-medium">
                     Status
@@ -295,7 +296,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                     {resultColumnHeader}
                   </th>
                   <th scope="col" className="w-44 px-4 py-2.5 text-right font-medium">
-                    Actions
+                    Aksi
                   </th>
                 </tr>
               </thead>
@@ -324,11 +325,11 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                 </span>
                                 {isLargeFile && (
                                   <span
-                                    title="Large file — may take longer"
+                                    title="File berukuran besar, pemrosesan mungkin lebih lama"
                                     className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--status-warning-bg)] px-2 py-0.5 text-[10px] font-medium text-warning"
                                   >
                                     <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
-                                    Large file
+                                    File besar
                                   </span>
                                 )}
                               </div>
@@ -348,14 +349,14 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                         <td className="px-4 py-2">
                           {item.status === 'queued' && (
                             <span className="inline-flex items-center rounded-full border border-border bg-surface-elevated px-2.5 py-0.5 text-[11px] font-medium text-text-secondary">
-                              Queued
+                              Menunggu
                             </span>
                           )}
 
                           {item.status === 'processing' && (
                             <div className="space-y-1.5">
                               <div className="flex items-center justify-between gap-2 text-[11px] text-text-secondary">
-                                <span>Processing</span>
+                                <span>Memproses</span>
                                 <span className="font-mono-tabular text-text">
                                   {Math.round(item.progressPercent)}%
                                 </span>
@@ -373,18 +374,15 @@ export function BatchQueueWorkspace<TMeta = unknown>({
 
                           {item.status === 'done' && (
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--status-success-bg)] px-2.5 py-0.5 text-[11px] font-medium text-success">
-                              <span
-                                aria-hidden="true"
-                                className="h-1.5 w-1.5 rounded-full bg-success"
-                              />
-                              Done
+                              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                              Selesai
                             </span>
                           )}
 
                           {item.status === 'locked' && (
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--status-error-bg)] px-2.5 py-0.5 text-[11px] font-medium text-error">
                               <Lock className="h-3 w-3" aria-hidden="true" />
-                              Password required
+                              Butuh Kata Sandi
                             </span>
                           )}
 
@@ -394,13 +392,13 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--status-error-bg)] px-2.5 py-0.5 text-[11px] font-medium text-error"
                             >
                               <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                              Failed
+                              Gagal
                             </span>
                           )}
 
                           {item.status === 'canceled' && (
                             <span className="inline-flex items-center rounded-full bg-[var(--status-warning-bg)] px-2.5 py-0.5 text-[11px] font-medium text-warning">
-                              Canceled
+                              Dibatalkan
                             </span>
                           )}
                         </td>
@@ -439,7 +437,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                     size="sm"
                                     onClick={() => onOpenItem(item)}
                                   >
-                                    Open
+                                    Buka
                                   </Button>
                                 )}
                               </>
@@ -451,7 +449,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                 size="sm"
                                 onClick={() => onCancelItem(item.id)}
                               >
-                                Cancel
+                                Batal
                               </Button>
                             )}
 
@@ -463,7 +461,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                     size="sm"
                                     onClick={() => openInlineUnlock(item.id)}
                                   >
-                                    Unlock
+                                    Buka Kunci
                                   </Button>
                                 )}
                                 <button
@@ -486,7 +484,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                   onClick={() => onRetryItem(item.id)}
                                 >
                                   <RotateCw className="h-3 w-3" aria-hidden="true" />
-                                  <span>Retry</span>
+                                  <span>Coba Lagi</span>
                                 </Button>
                                 <button
                                   type="button"
@@ -526,7 +524,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                 aria-hidden="true"
                               />
                               <span className="text-xs font-medium text-text">
-                                Password untuk <span className="text-text-secondary">{item.name}</span>:
+                                Kata sandi untuk <span className="text-text-secondary">{item.name}</span>:
                               </span>
                               <div className="relative flex-1 min-w-[180px] max-w-xs">
                                 <input
@@ -538,14 +536,16 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                     setUnlockPassword(e.target.value);
                                     if (unlockError) setUnlockError(null);
                                   }}
-                                  placeholder="Masukkan password PDF..."
-                                  className="h-8 w-full rounded-md border border-border bg-base pr-8 pl-2.5 text-xs text-text placeholder:text-text-muted focus:border-accent"
+                                  placeholder="Masukkan kata sandi PDF..."
+                                  className="h-8 w-full rounded-md border border-border-control bg-base pr-8 pl-2.5 text-xs text-text placeholder:text-text-muted focus:border-accent"
                                 />
                                 <button
                                   type="button"
                                   onClick={() => setShowUnlockPassword((prev) => !prev)}
                                   aria-label={
-                                    showUnlockPassword ? 'Sembunyikan password' : 'Tampilkan password'
+                                    showUnlockPassword
+                                      ? 'Sembunyikan kata sandi'
+                                      : 'Tampilkan kata sandi'
                                   }
                                   className="absolute top-1/2 right-1.5 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-text-muted hover:text-text"
                                 >
@@ -565,10 +565,10 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                 {isUnlockSubmitting ? (
                                   <>
                                     <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                                    <span>Unlocking...</span>
+                                    <span>Membuka kunci...</span>
                                   </>
                                 ) : (
-                                  <span>Unlock</span>
+                                  <span>Buka Kunci</span>
                                 )}
                               </Button>
                               <Button
@@ -577,7 +577,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                                 disabled={isUnlockSubmitting}
                                 onClick={() => openInlineUnlock(item.id)}
                               >
-                                Cancel
+                                Batal
                               </Button>
                               {unlockError && (
                                 <span className="w-full text-xs text-error">{unlockError}</span>
@@ -609,13 +609,13 @@ export function BatchQueueWorkspace<TMeta = unknown>({
           {items.length > 0 && (
             <div className="rounded-lg border border-border bg-base p-3.5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-                Summary
+                Ringkasan
               </p>
               <p className="mt-1.5 font-mono-tabular text-[12px] text-text-secondary">
                 <span className="text-text">
-                  {completedItems.length} of {items.length}
+                  {completedItems.length} dari {items.length}
                 </span>{' '}
-                completed
+                selesai
                 {summaryHighlight && (
                   <>
                     {' · '}
@@ -625,7 +625,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
               </p>
               {failedCount > 0 && (
                 <p className="mt-1 text-[11px] text-error">
-                  {failedCount} {failedCount === 1 ? 'file needs' : 'files need'} attention
+                  {failedCount} file perlu perhatian
                 </p>
               )}
               {summaryNote && (
@@ -645,7 +645,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                 onClick={onCancelRemaining}
                 className="flex-1 text-xs"
               >
-                Cancel Remaining
+                Batalkan Sisa
               </Button>
               {completedItems.length > 0 && (
                 <Button
@@ -670,7 +670,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
               {isSavingAll ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>Preparing...</span>
+                  <span>Menyiapkan...</span>
                 </>
               ) : (
                 <span>
@@ -690,7 +690,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                 className="w-full"
               >
                 <span>
-                  {processButtonLabel ?? `Process All (${runnableItems.length})`}
+                  {processButtonLabel ?? `Proses Semua (${runnableItems.length})`}
                 </span>
               </Button>
               {completedItems.length > 0 && (
@@ -702,7 +702,7 @@ export function BatchQueueWorkspace<TMeta = unknown>({
                   className="w-full text-xs"
                 >
                   {completedItems.length === 1
-                    ? `${save} Completed (1)`
+                    ? `${save} Selesai (1)`
                     : `${saveAll} (${completedItems.length})`}
                 </Button>
               )}

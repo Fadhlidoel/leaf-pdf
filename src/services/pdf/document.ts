@@ -66,7 +66,7 @@ const DEFAULT_FALLBACK_PAGE_SIZE: PdfPageDimensions = { width: 595, height: 842 
  */
 export async function getPdfDocumentPageMetrics(
   doc: PDFDocumentProxy,
-  maxPrefetchPages = 200,
+  maxPrefetchPages = 24,
 ): Promise<PdfDocumentPageMetrics> {
   const pageDimensions: Record<number, PdfPageDimensions> = {};
   const count = Math.min(doc.numPages, Math.max(0, maxPrefetchPages));

@@ -36,7 +36,7 @@ export function RadioOptionCard({
       <span
         aria-hidden="true"
         className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-          selected ? 'border-accent' : 'border-border-strong'
+          selected ? 'border-accent' : 'border-border-control'
         }`}
       >
         {selected && <span className="h-2 w-2 rounded-full bg-accent" />}

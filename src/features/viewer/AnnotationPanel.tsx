@@ -121,7 +121,7 @@ function getPanelTitle(contextType: AnnotationTool): string {
     case 'watermark':
       return 'Pengaturan Watermark';
     default:
-      return 'Document Info';
+      return 'Info Dokumen';
   }
 }
 
@@ -242,11 +242,11 @@ export function AnnotationPanel({
               {documentInfo && (
                 <section aria-label="Informasi dokumen" className="space-y-3">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-                    Properties
+                    Properti
                   </p>
                   <dl className="divide-y divide-border rounded-lg border border-border bg-base text-xs">
                     <div className="px-3 py-2.5">
-                      <dt className="text-[11px] text-text-muted">File name</dt>
+                      <dt className="text-[11px] text-text-muted">Nama File</dt>
                       <dd
                         title={documentInfo.name}
                         className="mt-0.5 truncate font-medium text-text"
@@ -255,23 +255,23 @@ export function AnnotationPanel({
                       </dd>
                     </div>
                     <div className="px-3 py-2.5">
-                      <dt className="text-[11px] text-text-muted">Location</dt>
+                      <dt className="text-[11px] text-text-muted">Lokasi</dt>
                       <dd
-                        title={documentInfo.path || documentInfo.location || 'Local Device'}
+                        title={documentInfo.path || documentInfo.location || 'Perangkat Lokal'}
                         className="mt-0.5 truncate font-mono-tabular text-text-secondary"
                       >
-                        {documentInfo.location || 'Local Device'}
+                        {documentInfo.location || 'Perangkat Lokal'}
                       </dd>
                     </div>
                     <div className="grid grid-cols-2 divide-x divide-border">
                       <div className="px-3 py-2.5">
-                        <dt className="text-[11px] text-text-muted">Pages</dt>
+                        <dt className="text-[11px] text-text-muted">Halaman</dt>
                         <dd className="mt-0.5 font-mono-tabular font-medium text-text">
                           {totalPages}
                         </dd>
                       </div>
                       <div className="px-3 py-2.5">
-                        <dt className="text-[11px] text-text-muted">File size</dt>
+                        <dt className="text-[11px] text-text-muted">Ukuran File</dt>
                         <dd className="mt-0.5 font-mono-tabular font-medium text-text">
                           {formatFileSize(documentInfo.size)}
                         </dd>
@@ -279,7 +279,7 @@ export function AnnotationPanel({
                     </div>
                     {documentInfo.pageWidthPt && documentInfo.pageHeightPt && (
                       <div className="px-3 py-2.5">
-                        <dt className="text-[11px] text-text-muted">Page dimensions</dt>
+                        <dt className="text-[11px] text-text-muted">Dimensi Halaman</dt>
                         <dd className="mt-0.5 font-mono-tabular text-text-secondary">
                           {Math.round(documentInfo.pageWidthPt)} ×{' '}
                           {Math.round(documentInfo.pageHeightPt)} pt
@@ -288,19 +288,19 @@ export function AnnotationPanel({
                     )}
                     <div className="grid grid-cols-2 divide-x divide-border">
                       <div className="px-3 py-2.5">
-                        <dt className="text-[11px] text-text-muted">Annotations</dt>
+                        <dt className="text-[11px] text-text-muted">Anotasi</dt>
                         <dd className="mt-0.5 font-mono-tabular font-medium text-text">
                           {annotations.length}
                         </dd>
                       </div>
                       <div className="px-3 py-2.5">
-                        <dt className="text-[11px] text-text-muted">Reading Mode</dt>
+                        <dt className="text-[11px] text-text-muted">Mode Baca</dt>
                         <dd
                           className={`mt-0.5 font-medium ${
                             documentInfo.readingMode ? 'text-accent' : 'text-text-secondary'
                           }`}
                         >
-                          {documentInfo.readingMode ? 'Active' : 'Off'}
+                          {documentInfo.readingMode ? 'Aktif' : 'Nonaktif'}
                         </dd>
                       </div>
                     </div>
@@ -342,7 +342,7 @@ export function AnnotationPanel({
                     onChange={(event) =>
                       onUpdateAnnotation(selectedText.id, { text: event.target.value })
                     }
-                    className="w-full rounded-md border border-border bg-base px-2.5 py-2 text-sm text-text focus:border-accent"
+                    className="w-full rounded-md border border-border-control bg-base px-2.5 py-2 text-sm text-text focus:border-accent"
                   />
                 </div>
               )}

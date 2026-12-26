@@ -38,6 +38,7 @@ export function UnlockPdfModal({
   const [activeAction, setActiveAction] = useState<'open' | 'save' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -62,6 +63,29 @@ export function UnlockPdfModal({
       if (event.key === 'Escape' && !isUnlocking) {
         event.preventDefault();
         onClose();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -131,6 +155,7 @@ export function UnlockPdfModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="unlock-pdf-modal-title"
@@ -195,7 +220,7 @@ export function UnlockPdfModal({
                 }}
                 placeholder="Masukkan kata sandi PDF..."
                 autoComplete="current-password"
-                className="min-h-[40px] w-full rounded-md border border-border bg-base pr-10 pl-3 text-sm text-text placeholder:text-text-secondary focus:border-accent disabled:opacity-60"
+                className="h-9 w-full rounded-md border border-border-control bg-base pr-10 pl-3 text-sm text-text placeholder:text-text-muted focus:border-accent disabled:opacity-60"
               />
               <button
                 type="button"
@@ -257,7 +282,7 @@ export function UnlockPdfModal({
               ) : (
                 <>
                   <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>Buka & Simpan Salinan Tanpa Password</span>
+                  <span>Buka & Simpan Salinan Tanpa Kata Sandi</span>
                 </>
               )}
             </Button>

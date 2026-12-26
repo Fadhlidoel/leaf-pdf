@@ -129,7 +129,7 @@ export async function runPdfOcr(
       currentPage: 1,
       totalPages,
       percent: 5,
-      label: 'Memuat engine OCR...',
+      label: 'Memuat mesin OCR...',
     });
 
     let worker = options.sharedWorker;
@@ -187,7 +187,7 @@ export async function runPdfOcr(
         canvas.height = Math.max(1, Math.round(viewport.height));
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          throw new Error('Canvas 2D context tidak tersedia untuk OCR.');
+          throw new Error('Konteks kanvas 2D tidak tersedia untuk OCR.');
         }
 
         ctx.fillStyle = '#ffffff';
@@ -207,7 +207,7 @@ export async function runPdfOcr(
 
         const rawPageText = (recognizeRes.data.text ?? '').trim();
         pageTexts.push(
-          totalPages > 1 ? `--- Page ${pageNum} ---\n${rawPageText}` : rawPageText,
+          totalPages > 1 ? `--- Halaman ${pageNum} ---\n${rawPageText}` : rawPageText,
         );
 
         if (targetPdf && embeddedFont) {
@@ -270,7 +270,7 @@ export async function runPdfOcr(
       percent: 96,
       label:
         options.outputMode === 'searchable-pdf'
-          ? 'Menyusun Searchable PDF...'
+          ? 'Menyusun PDF Dapat Dicari...'
           : 'Menyusun teks hasil OCR...',
     });
 

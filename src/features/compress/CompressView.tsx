@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Monitor } from 'lucide-react';
+import { CheckCircle2, Monitor } from 'lucide-react';
 import {
   applyOutputFileSuffix,
   BatchQueueWorkspace,
@@ -11,8 +11,10 @@ import {
   type TabProgress,
 } from '../../components';
 import {
+  getDesktopBridge,
   getDesktopToolStatus,
   type DesktopToolStatus,
+  type GhostscriptPreset,
 } from '../../services/desktopBridge';
 import {
   fileService,
@@ -53,18 +55,18 @@ interface CompressPresetOption {
 const COMPRESS_OPTIONS: readonly CompressPresetOption[] = [
   {
     id: 'light',
-    title: 'Basic (High Quality)',
-    description: 'Slight compression (144 DPI), maximum visual fidelity',
+    title: 'Ringan (Kualitas Tinggi)',
+    description: 'Kompresi ringan (144 DPI), menjaga ketajaman visual maksimal',
   },
   {
     id: 'balanced',
-    title: 'Recommended (Balanced)',
-    description: 'Good compression (120 DPI), high image/text quality',
+    title: 'Seimbang (Direkomendasikan)',
+    description: 'Kompresi seimbang (120 DPI) antara ukuran dan kualitas teks/gambar',
   },
   {
     id: 'strong',
-    title: 'Extreme (Smallest Size)',
-    description: 'Maximum compression (96 DPI), smallest email-ready size',
+    title: 'Kuat (Ukuran Terkecil)',
+    description: 'Kompresi maksimal (96 DPI), ukuran paling ringkas untuk lampiran',
   },
 ];
 
@@ -203,7 +205,7 @@ export function CompressView({
     try {
       const files = await fileService.openFiles({
         multiple: true,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
       });
       if (files.length > 0) {
         await enqueueOpenedFiles(files);
@@ -335,20 +337,83 @@ export function CompressView({
         );
 
         try {
-          const result = await compressPdfDocument(
-            { name: currentItem.name, data: currentItem.data },
-            presetId,
-            (prog) => {
+          let compressedData: Uint8Array;
+          let originalBytes = currentItem.data.byteLength;
+          let compressedBytes = 0;
+          let savedBytes = 0;
+          let savedPercent = 0;
+          let pageCount = 1;
+          let didNotShrink = false;
+
+          const gsPresetMap: Record<CompressionPresetId, GhostscriptPreset> = {
+            light: 'printer',
+            balanced: 'ebook',
+            strong: 'screen',
+          };
+
+          let usedNativeGhostscript = false;
+          if (gsStatus?.available) {
+            try {
               setItems((prev) =>
                 prev.map((item) =>
                   item.id === id && item.status === 'processing'
-                    ? { ...item, progressPercent: prog.percent, progressLabel: prog.label }
+                    ? {
+                        ...item,
+                        progressPercent: 35,
+                        progressLabel: 'Mengompresi dengan Ghostscript lokal...',
+                      }
                     : item,
                 ),
               );
-            },
-            itemAbort.signal,
-          );
+              const gsResult = await getDesktopBridge().compressWithGhostscript({
+                fileName: currentItem.name,
+                data: currentItem.data,
+                preset: gsPresetMap[presetId],
+                preserveVectorText: true,
+              });
+              compressedData = gsResult.data;
+              originalBytes = gsResult.originalBytes;
+              compressedBytes = gsResult.compressedBytes;
+              savedBytes = originalBytes - compressedBytes;
+              savedPercent =
+                originalBytes > 0 ? Math.round((savedBytes / originalBytes) * 1000) / 10 : 0;
+              didNotShrink = compressedBytes >= originalBytes;
+              try {
+                const inspected = await inspectPdfBytes(compressedData);
+                pageCount = inspected.numPages;
+              } catch {
+                pageCount = 1;
+              }
+              usedNativeGhostscript = true;
+            } catch {
+              // Automatic fallback to built-in offline engine if Ghostscript fails
+              usedNativeGhostscript = false;
+            }
+          }
+
+          if (!usedNativeGhostscript) {
+            const result = await compressPdfDocument(
+              { name: currentItem.name, data: currentItem.data },
+              presetId,
+              (prog) => {
+                setItems((prev) =>
+                  prev.map((item) =>
+                    item.id === id && item.status === 'processing'
+                      ? { ...item, progressPercent: prog.percent, progressLabel: prog.label }
+                      : item,
+                  ),
+                );
+              },
+              itemAbort.signal,
+            );
+            compressedData = result.data;
+            originalBytes = result.originalBytes;
+            compressedBytes = result.compressedBytes;
+            savedBytes = result.savedBytes;
+            savedPercent = result.savedPercent;
+            pageCount = result.pageCount;
+            didNotShrink = result.didNotShrink;
+          }
 
           const outputName = applyOutputFileSuffix(
             currentItem.name,
@@ -356,15 +421,11 @@ export function CompressView({
             'pdf',
           );
 
-          const resultSummary = `${formatFileSize(result.originalBytes)} → ${formatFileSize(
-            result.compressedBytes,
+          const resultSummary = `${formatFileSize(originalBytes)} → ${formatFileSize(
+            compressedBytes,
           )}`;
           const resultHighlight =
-            result.savedPercent > 0
-              ? `(-${result.savedPercent}%)`
-              : result.didNotShrink
-                ? '(0%)'
-                : undefined;
+            savedPercent > 0 ? `(-${savedPercent}%)` : didNotShrink ? '(0%)' : undefined;
 
           setItems((prev) =>
             prev.map((item) =>
@@ -378,14 +439,14 @@ export function CompressView({
                     output: {
                       fileName: outputName,
                       mimeType: 'application/pdf',
-                      data: result.data,
+                      data: compressedData,
                       isPdf: true,
-                      pageCount: result.pageCount,
+                      pageCount,
                     },
                     meta: {
-                      savedBytes: Math.max(0, result.savedBytes),
-                      compressedBytes: result.compressedBytes,
-                      pageCount: result.pageCount,
+                      savedBytes: Math.max(0, savedBytes),
+                      compressedBytes,
+                      pageCount,
                     },
                   }
                 : item,
@@ -408,7 +469,7 @@ export function CompressView({
                       ...item,
                       status: 'locked',
                       progressPercent: 0,
-                      errorMessage: 'File terkunci password',
+                      errorMessage: 'File terkunci kata sandi',
                     }
                   : item,
               ),
@@ -439,7 +500,7 @@ export function CompressView({
     } finally {
       setIsProcessing(false);
     }
-  }, [fileSuffix, isProcessing, presetId]);
+  }, [fileSuffix, gsStatus?.available, isProcessing, presetId]);
 
   const handleCancelRemaining = useCallback(() => {
     cancelAllRef.current = true;
@@ -557,13 +618,13 @@ export function CompressView({
   );
 
   const summaryHighlight =
-    totalSavedBytes > 0 ? `Saved ${formatFileSize(totalSavedBytes)}` : null;
+    totalSavedBytes > 0 ? `Hemat ${formatFileSize(totalSavedBytes)}` : null;
 
   const settingsContent = (
     <>
-      <div className="space-y-2.5" role="radiogroup" aria-label="Compression level">
+      <div className="space-y-2.5" role="radiogroup" aria-label="Tingkat kompresi">
         <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-          Compression Level
+          Tingkat Kompresi
         </p>
         <div className="space-y-2">
           {COMPRESS_OPTIONS.map((option) => (
@@ -588,25 +649,36 @@ export function CompressView({
         placeholder="_compressed"
       />
 
-      {gsStatus && !gsStatus.available && (
-        <div className="flex items-start gap-2 rounded-lg border border-border bg-base p-3 text-[11px] leading-relaxed text-text-secondary">
-          <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+      {gsStatus?.available ? (
+        <div className="flex items-start gap-2 rounded-lg border border-success/30 bg-[var(--status-success-bg)] p-3 text-[11px] leading-relaxed text-text">
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
           <span>
-            Berjalan 100% offline dengan kompresor lokal. Mode vector-preserving Ghostscript aktif
-            otomatis di Leaf PDF Desktop.
+            <strong>Ghostscript Lokal aktif</strong> ({gsStatus.version ?? 'lokal'}): teks vektor
+            tetap dapat diseleksi, dengan cadangan otomatis ke mesin bawaan jika gagal.
           </span>
         </div>
+      ) : (
+        gsStatus && (
+          <div className="flex items-start gap-2 rounded-lg border border-border bg-base p-3 text-[11px] leading-relaxed text-text-secondary">
+            <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
+            <span>
+              {gsStatus.runtime === 'tauri'
+                ? 'Ghostscript lokal tidak terdeteksi: menggunakan mesin kompresi offline bawaan.'
+                : 'Berjalan 100% offline dengan kompresor lokal. Mode penjaga teks vektor Ghostscript aktif otomatis di Leaf PDF Desktop.'}
+            </span>
+          </div>
+        )
       )}
     </>
   );
 
   return (
     <BatchQueueWorkspace
-      title="Compress PDF"
-      subtitle="Reduce file size while preserving document quality"
-      settingsTitle="Compression Settings"
-      resultColumnHeader="Size Result"
-      dropzoneTitle="Drop PDF files here to compress"
+      title="Kompres PDF"
+      subtitle="Perkecil ukuran file PDF dengan kualitas dokumen tetap terjaga"
+      settingsTitle="Pengaturan Kompresi"
+      resultColumnHeader="Hasil Ukuran"
+      dropzoneTitle="Lepaskan file PDF ke sini untuk dikompres"
       dropzoneDescription="Kompres satu atau banyak dokumen PDF sekaligus secara lokal tanpa mengunggah ke server."
       items={items}
       isProcessing={isProcessing}

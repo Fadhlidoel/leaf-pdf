@@ -1,6 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
-  AlertCircle,
   ArrowLeftRight,
   FileOutput,
   FolderOpen,
@@ -22,6 +21,8 @@ import {
 import {
   Button,
   CommandPalette,
+  ProtectPdfModal,
+  UnlockPdfModal,
   useToast,
   type CommandItem,
 } from '../../components';
@@ -31,14 +32,7 @@ import {
   resolveBrowserFileLocation,
   type OpenedFile,
 } from '../../services/file';
-import { validatePdfFile } from '../../services/pdf/validate.ts';
-
-const ProtectPdfModal = lazy(() =>
-  import('../../components/ProtectPdfModal.tsx').then((m) => ({ default: m.ProtectPdfModal })),
-);
-const UnlockPdfModal = lazy(() =>
-  import('../../components/UnlockPdfModal.tsx').then((m) => ({ default: m.UnlockPdfModal })),
-);
+import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from '../../services/pdf';
 import {
   clearRecentFiles,
   listRecentFiles,
@@ -76,8 +70,7 @@ interface HomeViewProps {
 
 type OpenState =
   | { status: 'idle' }
-  | { status: 'loading'; fileName: string }
-  | { status: 'error'; message: string };
+  | { status: 'loading'; fileName: string };
 
 interface QuickToolCardItem {
   id: 'compress' | 'convert' | 'scan' | 'merge-split' | 'ocr';
@@ -101,7 +94,7 @@ const QUICK_TOOLS: QuickToolCardItem[] = [
   },
   {
     id: 'scan',
-    label: 'Scan',
+    label: 'Pindai',
     description: 'Pindai dokumen ke PDF',
     icon: ScanLine,
   },
@@ -121,10 +114,10 @@ const QUICK_TOOLS: QuickToolCardItem[] = [
 
 function getTimeGreeting(): string {
   const hour = new Date().getHours();
-  if (hour >= 4 && hour < 11) return 'Selamat Pagi, Mari Mulai Hari Ini!';
-  if (hour >= 11 && hour < 15) return 'Selamat Siang, Mari Mulai Hari Ini!';
-  if (hour >= 15 && hour < 18) return 'Selamat Sore, Mari Mulai Hari Ini!';
-  return 'Selamat Malam, Mari Mulai Hari Ini!';
+  if (hour >= 4 && hour < 11) return 'Selamat pagi';
+  if (hour >= 11 && hour < 15) return 'Selamat siang';
+  if (hour >= 15 && hour < 18) return 'Selamat sore';
+  return 'Selamat malam';
 }
 
 export function HomeView({
@@ -181,7 +174,7 @@ export function HomeView({
           setRecentLoadError(
             error instanceof Error
               ? error.message
-              : 'Tidak dapat membaca daftar riwayat lokal dari browser.',
+              : 'Tidak dapat membaca daftar riwayat lokal dari perangkat.',
           );
         }
       } finally {
@@ -219,7 +212,6 @@ export function HomeView({
       }
 
       try {
-        const { inspectPdfBytes } = await import('../../services/pdf/inspect.ts');
         const info = await inspectPdfBytes(file.data);
         setOpenState({ status: 'idle' });
         onOpenDocument(
@@ -236,7 +228,6 @@ export function HomeView({
           launchMode,
         );
       } catch (error) {
-        const { isPdfPasswordError } = await import('../../services/pdf/inspect.ts');
         if (isPdfPasswordError(error)) {
           setOpenState({ status: 'idle' });
           setPendingUnlockFile({ file, launchMode });
@@ -259,7 +250,7 @@ export function HomeView({
       try {
         const files = await fileService.openFiles({
           multiple: false,
-          filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+          filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
         });
         const file = files[0];
         if (!file) return;
@@ -296,7 +287,6 @@ export function HomeView({
           return;
         }
 
-        const { inspectPdfBytes } = await import('../../services/pdf/inspect.ts');
         const info = await inspectPdfBytes(data);
         onOpenDocument(
           {
@@ -386,7 +376,7 @@ export function HomeView({
     try {
       const files = await fileService.openFiles({
         multiple: false,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
       });
       const file = files[0];
       if (!file) return;
@@ -414,7 +404,7 @@ export function HomeView({
     () => [
       {
         id: 'home-open-pdf',
-        label: 'Open PDF',
+        label: 'Buka PDF',
         group: 'Dokumen',
         keywords: ['open', 'buka', 'file', 'view', 'lihat'],
         shortcut: getShortcutKeys('O'),
@@ -436,39 +426,39 @@ export function HomeView({
       {
         id: 'home-compress-pdf',
         label: 'Kompres PDF',
-        group: 'Quick Tools',
+        group: 'Alat Cepat',
         keywords: ['compress', 'kompres', 'kecilkan', 'ukuran', 'optimasi'],
         icon: Minimize2,
         onSelect: onOpenCompress,
       },
       {
         id: 'home-scan-document',
-        label: 'Scan Dokumen ke PDF',
-        group: 'Quick Tools',
+        label: 'Pindai Dokumen ke PDF',
+        group: 'Alat Cepat',
         keywords: ['scan', 'foto', 'kamera', 'camera', 'pindai'],
         icon: ScanLine,
         onSelect: onOpenScan,
       },
       {
         id: 'home-ocr-document',
-        label: 'OCR — Kenali Teks Dokumen',
-        group: 'Quick Tools',
-        keywords: ['ocr', 'teks', 'text', 'tesseract', 'kenali'],
+        label: 'OCR: Kenali Teks Dokumen',
+        group: 'Alat Cepat',
+        keywords: ['ocr', 'teks', 'text', 'kenali'],
         icon: ScanText,
         onSelect: onOpenOcr,
       },
       {
         id: 'home-merge-pdf',
-        label: 'Gabung PDF (Merge)',
-        group: 'Quick Tools',
+        label: 'Gabung PDF',
+        group: 'Alat Cepat',
         keywords: ['merge', 'gabung', 'combine', 'satukan'],
         icon: Layers,
         onSelect: onOpenMerge,
       },
       {
         id: 'home-split-pdf',
-        label: 'Pisah PDF (Split)',
-        group: 'Quick Tools',
+        label: 'Pisah PDF',
+        group: 'Alat Cepat',
         keywords: ['split', 'pisah', 'extract', 'ekstrak', 'halaman'],
         icon: Scissors,
         onSelect: onOpenSplit,
@@ -476,7 +466,7 @@ export function HomeView({
       {
         id: 'home-image-to-pdf',
         label: 'Konversi Gambar ke PDF',
-        group: 'Quick Tools',
+        group: 'Alat Cepat',
         keywords: ['convert', 'konversi', 'image', 'gambar', 'png', 'jpg', 'webp'],
         icon: ImagePlus,
         onSelect: () => onOpenConvert('image-to-pdf'),
@@ -484,16 +474,16 @@ export function HomeView({
       {
         id: 'home-pdf-to-image',
         label: 'Konversi PDF ke Gambar',
-        group: 'Quick Tools',
+        group: 'Alat Cepat',
         keywords: ['convert', 'konversi', 'export', 'pdf', 'gambar', 'png', 'jpg'],
         icon: FileOutput,
         onSelect: () => onOpenConvert('pdf-to-image'),
       },
       {
         id: 'home-protect-pdf',
-        label: 'Kunci PDF dengan Password (AES-256)',
+        label: 'Kunci PDF dengan Kata Sandi (AES-256)',
         group: 'Keamanan',
-        keywords: ['lock', 'kunci', 'password', 'encrypt', 'proteksi'],
+        keywords: ['lock', 'kunci', 'kata sandi', 'password', 'encrypt', 'proteksi'],
         icon: Lock,
         onSelect: () => {
           void handlePickFileForProtect();
@@ -501,9 +491,9 @@ export function HomeView({
       },
       {
         id: 'home-unlock-pdf',
-        label: 'Unlock PDF Berpassword',
+        label: 'Buka Kunci PDF',
         group: 'Keamanan',
-        keywords: ['unlock', 'buka kunci', 'decrypt', 'password'],
+        keywords: ['unlock', 'buka kunci', 'decrypt', 'kata sandi', 'password'],
         icon: Unlock,
         onSelect: () => {
           void handlePickFile('view');
@@ -615,7 +605,7 @@ export function HomeView({
   const recentFolders = useMemo<RecentFolderItem[]>(() => {
     const map = new Map<string, RecentFolderItem>();
     for (const entry of recentFiles) {
-      const locationKey = entry.location || 'Local Device';
+      const locationKey = entry.location || 'Perangkat Lokal';
       const existing = map.get(locationKey);
       if (existing) {
         existing.fileCount += 1;
@@ -632,14 +622,14 @@ export function HomeView({
 
   const homeRecentEntries = useMemo(() => {
     const filtered = selectedFolder
-      ? recentFiles.filter((item) => (item.location || 'Local Device') === selectedFolder)
+      ? recentFiles.filter((item) => (item.location || 'Perangkat Lokal') === selectedFolder)
       : recentFiles;
     return filtered.slice(0, 10);
   }, [recentFiles, selectedFolder]);
 
   const homeRecentTotalCount = useMemo(() => {
     if (!selectedFolder) return recentFiles.length;
-    return recentFiles.filter((item) => (item.location || 'Local Device') === selectedFolder)
+    return recentFiles.filter((item) => (item.location || 'Perangkat Lokal') === selectedFolder)
       .length;
   }, [recentFiles, selectedFolder]);
 
@@ -664,7 +654,7 @@ export function HomeView({
           className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-base/85 p-6"
         >
           <div className="rounded-[10px] border-[1.5px] border-dashed border-accent bg-[rgba(203,242,61,0.06)] px-10 py-8 text-center">
-            <p className="text-base font-semibold text-text">Drop PDF to open instantly</p>
+            <p className="text-base font-semibold text-text">Lepaskan PDF untuk langsung dibuka</p>
             <p className="mt-1 text-xs text-text-secondary">
               Dokumen dibuka secara lokal di perangkat Anda.
             </p>
@@ -705,12 +695,12 @@ export function HomeView({
             <button
               type="button"
               onClick={() => setIsPaletteOpen(true)}
-              aria-label={`Search files, folders, or tools (${shortcutKLabel})`}
-              className="flex h-9 w-full max-w-[380px] items-center justify-between gap-3 rounded-md border border-border bg-surface-elevated px-3 text-[13px] text-text-muted transition-colors duration-150 hover:border-border-strong hover:text-text-secondary"
+              aria-label={`Cari file, folder, atau alat (${shortcutKLabel})`}
+              className="flex h-9 w-full max-w-[380px] items-center justify-between gap-3 rounded-md border border-border-control bg-surface-elevated px-3 text-[13px] text-text-muted transition-colors duration-150 hover:border-border-strong hover:text-text-secondary"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <Search className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
-                <span className="truncate">Search files, folders, or tools...</span>
+                <span className="truncate">Cari file, folder, atau alat...</span>
               </span>
               <kbd className="shrink-0 rounded-[4px] border border-border bg-surface px-1.5 py-0.5 font-mono-tabular text-[11px] font-medium text-text-muted">
                 {shortcutKLabel}
@@ -728,12 +718,12 @@ export function HomeView({
             {isLoading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Opening...</span>
+                <span>Membuka...</span>
               </>
             ) : (
               <>
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Open PDF</span>
+                <span>Buka PDF</span>
               </>
             )}
           </Button>
@@ -742,7 +732,7 @@ export function HomeView({
         {/* Scrollable Workspace Canvas */}
         <main className="flex-1 overflow-y-auto bg-base px-5 py-6 sm:px-8">
           <div className="mx-auto flex w-full max-w-[1160px] flex-col gap-6">
-            {/* Loading / Error Banners */}
+            {/* Loading Banner */}
             {openState.status === 'loading' && (
               <div
                 role="status"
@@ -756,24 +746,6 @@ export function HomeView({
               </div>
             )}
 
-            {openState.status === 'error' && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-lg border border-error/40 bg-[var(--status-error-bg)] px-4 py-3 text-[13px] text-error"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="flex-1">{openState.message}</span>
-                <button
-                  type="button"
-                  onClick={() => setOpenState({ status: 'idle' })}
-                  aria-label="Tutup pesan kesalahan"
-                  className="-mr-1 -mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-error hover:bg-error/15"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
             {/* HOME SECTION (matching reference/01-home.jpeg) */}
             {activeSection === 'home' && (
               <>
@@ -783,17 +755,17 @@ export function HomeView({
                     {greeting}
                   </h1>
                   <p className="mt-1 text-[12px] text-text-secondary">
-                    Drag and drop any PDF here to open instantly
+                    Tarik dan lepaskan file PDF ke sini untuk langsung membukanya.
                   </p>
                 </div>
 
-                {/* Quick Tools (5 compact horizontal cards) */}
+                {/* Quick Tools (5 compact cards) */}
                 <section aria-labelledby="quick-tools-heading" className="space-y-3">
                   <h2 id="quick-tools-heading" className="text-[14px] font-semibold text-text">
-                    Quick Tools
+                    Alat Cepat
                   </h2>
 
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
                     {QUICK_TOOLS.map((tool) => {
                       const Icon = tool.icon;
                       return (
@@ -808,10 +780,10 @@ export function HomeView({
                             <Icon className="h-4 w-4" aria-hidden="true" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px] font-semibold text-text">
+                            <span className="block text-[13px] font-semibold text-text">
                               {tool.label}
                             </span>
-                            <span className="mt-0.5 block truncate text-[11px] text-text-secondary">
+                            <span className="mt-0.5 line-clamp-2 block text-[11px] leading-snug text-text-secondary">
                               {tool.description}
                             </span>
                           </span>
@@ -823,7 +795,7 @@ export function HomeView({
 
                 {/* Recent Files Table */}
                 <RecentFilesTable
-                  title="Recent Files"
+                  title="File Terbaru"
                   entries={homeRecentEntries}
                   totalCount={homeRecentTotalCount}
                   activeFolderFilter={selectedFolder}
@@ -854,7 +826,7 @@ export function HomeView({
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-text">
-                      All Documents
+                      Semua Dokumen
                     </h1>
                     <p className="mt-0.5 text-xs text-text-secondary">
                       Semua dokumen PDF lokal yang pernah dibuka di perangkat ini.
@@ -875,8 +847,8 @@ export function HomeView({
                         type="text"
                         value={recentSearchQuery}
                         onChange={(event) => setRecentSearchQuery(event.target.value)}
-                        placeholder="Filter by file name..."
-                        className="h-9 w-full rounded-md border border-border bg-surface-elevated py-1.5 pr-8 pl-8 text-[13px] text-text placeholder:text-text-muted focus:border-accent"
+                        placeholder="Filter berdasarkan nama file..."
+                        className="h-9 w-full rounded-md border border-border-control bg-surface-elevated py-1.5 pr-8 pl-8 text-[13px] text-text placeholder:text-text-muted focus:border-accent"
                       />
                       {recentSearchQuery && (
                         <button
@@ -893,7 +865,7 @@ export function HomeView({
                 </div>
 
                 <RecentFilesTable
-                  title="Local History"
+                  title="Riwayat Lokal"
                   entries={filteredRecentFiles}
                   totalCount={filteredRecentFiles.length}
                   isLoading={isLoadingRecent}
@@ -940,39 +912,35 @@ export function HomeView({
       )}
 
       {pendingUnlockFile && (
-        <Suspense fallback={null}>
-          <UnlockPdfModal
-            isOpen={Boolean(pendingUnlockFile)}
-            fileName={pendingUnlockFile.file.name}
-            fileData={pendingUnlockFile.file.data}
-            onClose={() => setPendingUnlockFile(null)}
-            onUnlocked={(doc) => {
-              const mode = pendingUnlockFile.launchMode;
-              setPendingUnlockFile(null);
-              onOpenDocument(
-                {
-                  name: doc.name,
-                  size: doc.size,
-                  numPages: doc.numPages,
-                  title: doc.title,
-                  data: doc.data,
-                },
-                mode,
-              );
-            }}
-          />
-        </Suspense>
+        <UnlockPdfModal
+          isOpen={Boolean(pendingUnlockFile)}
+          fileName={pendingUnlockFile.file.name}
+          fileData={pendingUnlockFile.file.data}
+          onClose={() => setPendingUnlockFile(null)}
+          onUnlocked={(doc) => {
+            const mode = pendingUnlockFile.launchMode;
+            setPendingUnlockFile(null);
+            onOpenDocument(
+              {
+                name: doc.name,
+                size: doc.size,
+                numPages: doc.numPages,
+                title: doc.title,
+                data: doc.data,
+              },
+              mode,
+            );
+          }}
+        />
       )}
 
       {pendingProtectFile && (
-        <Suspense fallback={null}>
-          <ProtectPdfModal
-            isOpen={Boolean(pendingProtectFile)}
-            sourceName={pendingProtectFile.name}
-            getSourceBytes={async () => pendingProtectFile.data}
-            onClose={() => setPendingProtectFile(null)}
-          />
-        </Suspense>
+        <ProtectPdfModal
+          isOpen={Boolean(pendingProtectFile)}
+          sourceName={pendingProtectFile.name}
+          getSourceBytes={async () => pendingProtectFile.data}
+          onClose={() => setPendingProtectFile(null)}
+        />
       )}
     </div>
   );

@@ -31,6 +31,7 @@ export function SavePdfDialog({
   onConfirmSave,
 }: SavePdfDialogProps) {
   const [fileName, setFileName] = useState(defaultFileName);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -60,6 +61,29 @@ export function SavePdfDialog({
       if (event.key === 'Escape' && !isSaving) {
         event.preventDefault();
         onClose();
+        return;
+      }
+
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (document.activeElement === first || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last || !dialogRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -84,6 +108,7 @@ export function SavePdfDialog({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="save-pdf-dialog-title"
@@ -116,7 +141,7 @@ export function SavePdfDialog({
             disabled={isSaving}
             onClick={onClose}
             aria-label="Tutup dialog simpan"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-40"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface hover:text-text disabled:opacity-40"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -156,7 +181,7 @@ export function SavePdfDialog({
               disabled={isSaving}
               onChange={(event) => setFileName(event.target.value)}
               placeholder={defaultFileName}
-              className="min-h-[44px] w-full rounded-lg border border-border bg-base px-3 font-mono-tabular text-sm text-text placeholder:text-text-secondary focus:border-accent disabled:opacity-60"
+              className="h-9 w-full rounded-md border border-border-control bg-base px-3 font-mono-tabular text-sm text-text placeholder:text-text-muted focus:border-accent disabled:opacity-60"
             />
           </div>
 

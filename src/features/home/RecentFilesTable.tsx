@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -36,12 +36,12 @@ interface RecentFilesTableProps {
   onClearAll: () => void;
 }
 
-const timeFormatter = new Intl.DateTimeFormat('en-US', {
+const timeFormatter = new Intl.DateTimeFormat('id-ID', {
   hour: '2-digit',
   minute: '2-digit',
 });
 
-const dateFormatter = new Intl.DateTimeFormat('en-US', {
+const dateFormatter = new Intl.DateTimeFormat('id-ID', {
   day: '2-digit',
   month: 'short',
   year: 'numeric',
@@ -59,11 +59,11 @@ function formatRelativeDate(timestamp: number): string {
       date.getMonth() === now.getMonth() &&
       date.getDate() === now.getDate()
     ) {
-      return `Today, ${timeFormatter.format(date)}`;
+      return `Hari ini, ${timeFormatter.format(date)}`;
     }
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays > 1 && diffDays < 7) return `${diffDays} days ago`;
-    if (diffDays >= 7 && diffDays < 14) return 'Last week';
+    if (diffDays === 1) return 'Kemarin';
+    if (diffDays > 1 && diffDays < 7) return `${diffDays} hari lalu`;
+    if (diffDays >= 7 && diffDays < 14) return 'Minggu lalu';
     return dateFormatter.format(date);
   } catch {
     return '-';
@@ -80,7 +80,7 @@ export function RecentFilesTable({
   loadError,
   openingFileId,
   failedFileErrors,
-  emptyMessage = 'Belum ada riwayat file PDF. Tarik file ke sini atau klik Open PDF.',
+  emptyMessage = 'Belum ada riwayat file PDF. Tarik file ke sini atau klik Buka PDF.',
   emptyActionLabel,
   onEmptyAction,
   onOpenPdf,
@@ -91,6 +91,62 @@ export function RecentFilesTable({
 }: RecentFilesTableProps) {
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
+  const confirmDialogRef = useRef<HTMLDivElement | null>(null);
+  const confirmCancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isConfirmClearOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    confirmCancelBtnRef.current?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsConfirmClearOpen(false);
+        return;
+      }
+
+      if (event.key === 'Tab' && confirmDialogRef.current) {
+        const focusable = Array.from(
+          confirmDialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (
+            document.activeElement === first ||
+            !confirmDialogRef.current.contains(document.activeElement)
+          ) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (
+            document.activeElement === last ||
+            !confirmDialogRef.current.contains(document.activeElement)
+          ) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [isConfirmClearOpen]);
 
   const badgeCount = typeof totalCount === 'number' ? totalCount : entries.length;
 
@@ -132,7 +188,7 @@ export function RecentFilesTable({
             className="h-8 px-3 text-xs text-text-secondary hover:text-error"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Clear history</span>
+            <span>Hapus Riwayat</span>
           </Button>
         )}
       </div>
@@ -182,7 +238,7 @@ export function RecentFilesTable({
               onOpenPdf && (
                 <Button variant="primary" size="md" onClick={onOpenPdf}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Open PDF</span>
+                  <span>Buka PDF</span>
                 </Button>
               )
             )}
@@ -197,22 +253,22 @@ export function RecentFilesTable({
             <thead>
               <tr className="border-b border-border text-[12px] font-medium text-text-muted">
                 <th scope="col" className="px-4 py-2.5 font-medium">
-                  File name
+                  Nama File
                 </th>
                 <th scope="col" className="w-56 px-4 py-2.5 font-medium">
-                  Location
+                  Lokasi
                 </th>
                 <th scope="col" className="w-20 px-4 py-2.5 text-right font-medium">
-                  Pages
+                  Halaman
                 </th>
                 <th scope="col" className="w-40 px-4 py-2.5 font-medium">
                   <span className="inline-flex items-center gap-1">
-                    <span>Last modified</span>
+                    <span>Terakhir Diubah</span>
                     <ArrowDown className="h-3 w-3 text-text-muted" aria-hidden="true" />
                   </span>
                 </th>
                 <th scope="col" className="w-24 px-4 py-2.5 text-right font-medium">
-                  Size
+                  Ukuran
                 </th>
               </tr>
             </thead>
@@ -221,7 +277,7 @@ export function RecentFilesTable({
                 const rowError = failedFileErrors[entry.id];
                 const isRowOpening = openingFileId === entry.id;
                 const isSelected = selectedRowId === entry.id || isRowOpening;
-                const displayLocation = entry.location || 'Local Device';
+                const displayLocation = entry.location || 'Perangkat Lokal';
                 const fullPathTooltip = entry.path || entry.location || entry.name;
 
                 return (
@@ -290,7 +346,7 @@ export function RecentFilesTable({
                             }}
                           >
                             <Trash2 className="h-3 w-3" aria-hidden="true" />
-                            <span>Remove</span>
+                            <span>Hapus</span>
                           </Button>
                         )}
                       </div>
@@ -334,6 +390,7 @@ export function RecentFilesTable({
           }}
         >
           <div
+            ref={confirmDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="clear-history-dialog-title"
@@ -343,16 +400,17 @@ export function RecentFilesTable({
               Hapus semua riwayat file?
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
-              Daftar file terbaru dan salinan lokal di browser akan dihapus. File asli di perangkat
-              Anda tidak akan terpengaruh.
+              Daftar file terbaru dan salinan lokal akan dihapus. File asli di perangkat Anda tidak
+              akan terpengaruh.
             </p>
             <div className="mt-5 flex items-center justify-end gap-2">
               <Button
+                ref={confirmCancelBtnRef}
                 variant="secondary"
                 size="md"
                 onClick={() => setIsConfirmClearOpen(false)}
               >
-                Cancel
+                Batal
               </Button>
               <Button
                 variant="danger"
@@ -362,7 +420,7 @@ export function RecentFilesTable({
                   onClearAll();
                 }}
               >
-                Clear history
+                Hapus Riwayat
               </Button>
             </div>
           </div>

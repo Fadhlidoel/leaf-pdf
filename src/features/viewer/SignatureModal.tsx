@@ -140,23 +140,71 @@ export function SignatureModal({ isOpen, onClose, onConfirm }: SignatureModalPro
   const [typedStyleId, setTypedStyleId] = useState<SignatureStyleId>('classic-script');
   const [typedColor, setTypedColor] = useState<string>(SIGNATURE_INK_COLORS[0].hex);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  // Restore focus on close and bind Escape key
+  // Restore focus on close, trap Tab/Shift+Tab, and bind Escape key
   useEffect(() => {
     if (!isOpen) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
+    function getFocusableElements(): HTMLElement[] {
+      const container = dialogRef.current;
+      if (!container) return [];
+      const selector =
+        'a[href], button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])';
+      return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+        (el) => el.offsetParent !== null || el.getClientRects().length > 0,
+      );
+    }
+
+    const focusTimer = window.requestAnimationFrame(() => {
+      const focusables = getFocusableElements();
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        dialogRef.current?.focus();
+      }
+    });
+
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
+        return;
+      }
+
+      if (event.key === 'Tab') {
+        const focusables = getFocusableElements();
+        const container = dialogRef.current;
+        if (!container) return;
+
+        if (focusables.length === 0) {
+          event.preventDefault();
+          container.focus();
+          return;
+        }
+
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (event.shiftKey) {
+          if (!container.contains(active) || active === first || active === container) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (!container.contains(active) || active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     }
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.cancelAnimationFrame(focusTimer);
       window.removeEventListener('keydown', handleKeyDown);
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
@@ -428,11 +476,13 @@ export function SignatureModal({ isOpen, onClose, onConfirm }: SignatureModalPro
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="signature-modal-title"
+        tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-surface-elevated shadow-floating"
+        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-border bg-surface-elevated shadow-floating focus:outline-none"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
@@ -706,9 +756,9 @@ export function SignatureModal({ isOpen, onClose, onConfirm }: SignatureModalPro
                           void runUploadProcessing(uploadedRaw, checked);
                         }
                       }}
-                      className="h-4 w-4 rounded border-border accent-accent"
+                      className="h-4 w-4 rounded border-border-control accent-accent"
                     />
-                    <span>Hapus latar belakang putih (berguna untuk foto/scan di kertas putih)</span>
+                    <span>Hapus latar belakang putih (berguna untuk foto atau hasil pindai di kertas putih)</span>
                   </label>
                 </div>
               )}
@@ -735,7 +785,7 @@ export function SignatureModal({ isOpen, onClose, onConfirm }: SignatureModalPro
                     setErrorMessage(null);
                   }}
                   placeholder="Ketik nama lengkap atau inisial..."
-                  className="min-h-[40px] w-full rounded-md border border-border bg-base px-3 text-sm text-text placeholder:text-text-secondary focus:border-accent"
+                  className="h-9 w-full rounded-md border border-border-control bg-base px-3 text-sm text-text placeholder:text-text-secondary focus:border-accent"
                 />
               </div>
 
@@ -845,7 +895,7 @@ export function SignatureModal({ isOpen, onClose, onConfirm }: SignatureModalPro
               type="checkbox"
               checked={saveLocally}
               onChange={(event) => setSaveLocally(event.target.checked)}
-              className="h-4 w-4 rounded border-border accent-accent"
+              className="h-4 w-4 rounded border-border-control accent-accent"
             />
             <span>Simpan sementara di perangkat ini</span>
           </label>

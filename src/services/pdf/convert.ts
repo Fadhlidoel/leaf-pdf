@@ -234,7 +234,7 @@ async function transcodeImageToPng(
         canvas.height = Math.max(1, height);
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          throw new Error('Canvas 2D context tidak tersedia untuk memproses gambar.');
+          throw new Error('Konteks kanvas 2D tidak tersedia untuk memproses gambar.');
         }
         ctx.drawImage(bitmap, 0, 0);
       } finally {
@@ -250,13 +250,13 @@ async function transcodeImageToPng(
             canvas.height = Math.max(1, img.naturalHeight);
             const ctx = canvas.getContext('2d');
             if (!ctx) {
-              reject(new Error('Canvas 2D context tidak tersedia untuk memproses gambar.'));
+              reject(new Error('Konteks kanvas 2D tidak tersedia untuk memproses gambar.'));
               return;
             }
             ctx.drawImage(img, 0, 0);
             resolve();
           };
-          img.onerror = () => reject(new Error('Gagal mendekode gambar WebP.'));
+          img.onerror = () => reject(new Error('Gagal membaca gambar WebP.'));
           img.src = url;
         });
       } finally {
@@ -476,7 +476,7 @@ export async function renderPdfPageToImage(
 
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('Canvas 2D context tidak tersedia untuk merender halaman PDF.');
+      throw new Error('Konteks kanvas 2D tidak tersedia untuk merender halaman PDF.');
     }
 
     // Paint white background so transparent PDFs render cleanly in both JPEG and PNG
@@ -641,7 +641,7 @@ export async function extractPdfTextDocument(
       const pageText = lines.join('\n').trim();
       sections.push(
         pageNumbers.length > 1
-          ? `--- Page ${pageNumber} ---\n${pageText}`
+          ? `--- Halaman ${pageNumber} ---\n${pageText}`
           : pageText,
       );
     } finally {

@@ -54,7 +54,7 @@ export function createScanPreviewUrl(data: Uint8Array, format: SupportedImageFor
 
 export function buildCameraCaptureFileName(sequenceNumber: number): string {
   const padded = String(Math.max(1, sequenceNumber)).padStart(2, '0');
-  return `scan-kamera-${padded}.jpg`;
+  return `pindai-kamera-${padded}.jpg`;
 }
 
 /**
@@ -129,7 +129,7 @@ export function evaluateScanMetrics(
     warnings.push({
       code: 'overexposed',
       label: 'Terlalu terang',
-      detail: 'Foto terlalu terang (overexposed) sehingga huruf tipis berisiko memudar.',
+      detail: 'Foto terlalu terang sehingga huruf tipis berisiko memudar.',
     });
   }
 
@@ -186,7 +186,7 @@ export async function analyzeScanImageQuality(
         canvas.height = Math.max(4, Math.round(naturalHeight * scale));
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) {
-          throw new Error('Canvas 2D context tidak tersedia untuk analisis kualitas foto.');
+          throw new Error('Konteks kanvas 2D tidak tersedia untuk analisis kualitas foto.');
         }
         ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -214,7 +214,7 @@ export async function analyzeScanImageQuality(
           canvas.height = Math.max(4, Math.round(naturalHeight * scale));
           const ctx = canvas.getContext('2d', { willReadFrequently: true });
           if (!ctx) {
-            reject(new Error('Canvas 2D context tidak tersedia untuk analisis kualitas foto.'));
+            reject(new Error('Konteks kanvas 2D tidak tersedia untuk analisis kualitas foto.'));
             return;
           }
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -229,7 +229,7 @@ export async function analyzeScanImageQuality(
             ),
           );
         };
-        img.onerror = () => reject(new Error('Gagal membaca gambar untuk analisis scan.'));
+        img.onerror = () => reject(new Error('Gagal membaca gambar untuk analisis pindaian.'));
         img.src = url;
       });
     } finally {
@@ -253,7 +253,7 @@ export async function captureVideoFrameAsJpeg(
   const sourceHeight = video.videoHeight;
 
   if (sourceWidth <= 0 || sourceHeight <= 0) {
-    throw new Error('Aliran kamera belum siap untuk mengambil foto.');
+    throw new Error('Kamera belum siap untuk mengambil foto.');
   }
 
   const maxEdge = Math.max(sourceWidth, sourceHeight);
@@ -267,7 +267,7 @@ export async function captureVideoFrameAsJpeg(
     canvas.height = targetHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('Canvas 2D context tidak tersedia untuk menangkap foto kamera.');
+      throw new Error('Konteks kanvas 2D tidak tersedia untuk menangkap foto kamera.');
     }
 
     ctx.drawImage(video, 0, 0, targetWidth, targetHeight);

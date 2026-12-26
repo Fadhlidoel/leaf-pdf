@@ -21,25 +21,25 @@ export const DESKTOP_TOOL_METADATA: Record<DesktopToolId, DesktopToolMetadata> =
     name: 'Ghostscript',
     purpose: 'Kompresi PDF lanjutan dengan teks vektor tetap dapat diseleksi.',
     webFallbackSummary:
-      'Mode web tidak dapat menjalankan binary Ghostscript secara langsung. Gunakan preset kompresi web (Ringan, Seimbang, Kuat) atau gunakan Leaf PDF Desktop (Tauri v2).',
+      'Mode web tidak dapat menjalankan program Ghostscript secara langsung. Gunakan preset kompresi web (Ringan, Seimbang, Kuat) atau gunakan Leaf PDF Desktop.',
     desktopInstallHint:
       'Pasang Ghostscript (gs / gswin64c) di perangkat desktop agar terdeteksi otomatis oleh Leaf PDF Desktop.',
   },
   libreoffice: {
     id: 'libreoffice',
-    name: 'LibreOffice',
+    name: 'Mesin Office',
     purpose: 'Konversi dua arah dokumen Office (DOCX, XLSX, PPTX, ODT) ↔ PDF secara offline.',
     webFallbackSummary:
-      'Konversi PDF ↔ Office membutuhkan mesin LibreOffice lokal dan belum tersedia di mode web. Fitur ini siap diaktifkan otomatis pada Leaf PDF Desktop (Tauri v2).',
+      'Konversi PDF ↔ Office membutuhkan aplikasi Leaf PDF Desktop (Windows/macOS/Linux) dengan Microsoft Office atau Mesin Office Offline.',
     desktopInstallHint:
-      'Pasang LibreOffice (soffice) di perangkat desktop untuk mengaktifkan konversi PDF ↔ Office secara lokal.',
+      'Deteksi otomatis Microsoft Office atau unduh Mesin Office Offline (~347 MB, satu kali saja) untuk berjalan 100% offline.',
   },
   qpdf: {
     id: 'qpdf',
     name: 'qpdf',
-    purpose: 'Enkripsi AES-256, dekripsi, dan optimasi struktur PDF berkecepatan native.',
+    purpose: 'Enkripsi AES-256, dekripsi, dan optimasi struktur PDF berkecepatan tinggi.',
     webFallbackSummary:
-      'Di mode web, Leaf PDF sudah menggunakan qpdf versi WebAssembly (WASM) secara offline. Versi desktop dapat memakai binary qpdf lokal untuk file sangat besar.',
+      'Di mode web, Leaf PDF sudah menggunakan qpdf versi WebAssembly secara offline. Versi desktop dapat memakai program qpdf lokal untuk file sangat besar.',
     desktopInstallHint:
       'Opsional di desktop: pasang qpdf lokal untuk mempercepat pemrosesan file PDF berukuran besar.',
   },

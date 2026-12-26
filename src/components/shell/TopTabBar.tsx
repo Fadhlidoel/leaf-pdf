@@ -57,7 +57,7 @@ export function TopTabBar({
     <div className="flex h-[38px] shrink-0 select-none items-stretch border-b border-border bg-surface">
       <div
         role="tablist"
-        aria-label="Tab workspace Leaf PDF"
+        aria-label="Tab ruang kerja Leaf PDF"
         className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
         {/* Pinned Home Tab (no close button) */}
@@ -66,7 +66,7 @@ export function TopTabBar({
           role="tab"
           aria-selected={isHomeActive}
           onClick={onSelectHome}
-          title="Home"
+          title="Beranda"
           className={`relative inline-flex shrink-0 items-center gap-2 border-r border-border px-3.5 text-[13px] font-medium transition-colors duration-150 ${
             isHomeActive
               ? 'bg-base text-text'
@@ -77,7 +77,7 @@ export function TopTabBar({
             className={`h-3.5 w-3.5 shrink-0 ${isHomeActive ? 'text-accent' : 'text-text-secondary'}`}
             aria-hidden="true"
           />
-          <span>Home</span>
+          <span>Beranda</span>
           {isHomeActive && (
             <span
               aria-hidden="true"
@@ -113,9 +113,9 @@ export function TopTabBar({
                 className="flex h-full min-w-0 flex-1 items-center gap-2 pr-1 pl-3 text-left text-[13px] font-medium"
               >
                 {isProcessing ? (
-                  <span
+                  <Loader2
+                    className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
                     aria-hidden="true"
-                    className="h-2 w-2 shrink-0 rounded-full bg-accent animate-pulse"
                   />
                 ) : (
                   <Icon
@@ -169,7 +169,7 @@ export function TopTabBar({
           disabled={isOpeningTab}
           onClick={onOpenNewTab}
           aria-label="Buka file PDF di tab baru"
-          title={`Open PDF (${openShortcut})`}
+          title={`Buka PDF (${openShortcut})`}
           className="inline-flex h-full w-9 shrink-0 items-center justify-center text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text disabled:opacity-40"
         >
           {isOpeningTab ? (
@@ -196,7 +196,7 @@ export function TopTabBar({
           <button
             type="button"
             onClick={onWindowMinimize}
-            aria-label="Minimize window"
+            aria-label="Perkecil jendela"
             className="inline-flex h-full w-11 items-center justify-center text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text"
           >
             <Minus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -204,7 +204,7 @@ export function TopTabBar({
           <button
             type="button"
             onClick={onWindowMaximize}
-            aria-label="Maximize window"
+            aria-label="Perbesar jendela"
             className="inline-flex h-full w-11 items-center justify-center text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text"
           >
             <Maximize2 className="h-3 w-3" aria-hidden="true" />
@@ -212,7 +212,7 @@ export function TopTabBar({
           <button
             type="button"
             onClick={onWindowClose}
-            aria-label="Close window"
+            aria-label="Tutup jendela"
             className="inline-flex h-full w-11 items-center justify-center text-text-secondary transition-colors duration-150 hover:bg-error hover:text-base"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />

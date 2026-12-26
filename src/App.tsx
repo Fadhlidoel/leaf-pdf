@@ -5,6 +5,7 @@ import {
   ConfirmCloseTabModal,
   ToastProvider,
   TopTabBar,
+  UnlockPdfModal,
   useToast,
   type ShellTabDescriptor,
   type StatusBarViewerInfo,
@@ -17,7 +18,7 @@ import {
   toggleMaximizeDesktopWindow,
 } from './services/desktopBridge/tauriBootstrap.ts';
 import { fileService, type OpenedFile } from './services/file';
-import { validatePdfFile } from './services/pdf/validate.ts';
+import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from './services/pdf';
 import { recordRecentFile } from './services/recentFiles';
 import { loadAppSettings, saveAppSettings, type AppSettings } from './services/settings';
 import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './features/home';
@@ -41,9 +42,6 @@ const OcrTabView = lazy(() =>
 );
 const ScanView = lazy(() =>
   import('./features/scan').then((m) => ({ default: m.ScanView })),
-);
-const UnlockPdfModal = lazy(() =>
-  import('./components/UnlockPdfModal.tsx').then((m) => ({ default: m.UnlockPdfModal })),
 );
 
 function TabLoadingFallback({ label }: { label: string }) {
@@ -106,7 +104,7 @@ const TOOL_TAB_TITLES: Record<ToolTabKind, string> = {
   convert: 'Konversi',
   ocr: 'OCR',
   'merge-split': 'Gabung & Pisah',
-  scan: 'Scan',
+  scan: 'Pindai',
 };
 
 function createTabId(prefix: string): string {
@@ -268,7 +266,7 @@ function LeafPdfShell() {
     try {
       const files = await fileService.openFiles({
         multiple: false,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
       });
       const file = files[0];
       if (!file) return;
@@ -284,7 +282,6 @@ function LeafPdfShell() {
       }
 
       try {
-        const { inspectPdfBytes } = await import('./services/pdf/inspect.ts');
         const info = await inspectPdfBytes(file.data);
         openDocumentInTab(
           {
@@ -300,7 +297,6 @@ function LeafPdfShell() {
           'view',
         );
       } catch (error) {
-        const { isPdfPasswordError } = await import('./services/pdf/inspect.ts');
         if (isPdfPasswordError(error)) {
           setPendingUnlockTabFile(file);
           return;
@@ -617,7 +613,7 @@ function LeafPdfShell() {
                   isTabActive ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'hidden'
                 }
               >
-                <Suspense fallback={<TabLoadingFallback label="Scan" />}>
+                <Suspense fallback={<TabLoadingFallback label="Pindai" />}>
                   <ScanView
                     onBack={() => setActiveTabId('home')}
                     onOpenScannedDocument={(doc) => openDocumentInTab(doc, 'view')}
@@ -660,27 +656,25 @@ function LeafPdfShell() {
 
       {/* Unlock modal for password-protected PDFs opened from TopTabBar '+' */}
       {pendingUnlockTabFile && (
-        <Suspense fallback={null}>
-          <UnlockPdfModal
-            isOpen={Boolean(pendingUnlockTabFile)}
-            fileName={pendingUnlockTabFile.name}
-            fileData={pendingUnlockTabFile.data}
-            onClose={() => setPendingUnlockTabFile(null)}
-            onUnlocked={(doc) => {
-              setPendingUnlockTabFile(null);
-              openDocumentInTab(
-                {
-                  name: doc.name,
-                  size: doc.size,
-                  numPages: doc.numPages,
-                  title: doc.title,
-                  data: doc.data,
-                },
-                'view',
-              );
-            }}
-          />
-        </Suspense>
+        <UnlockPdfModal
+          isOpen={Boolean(pendingUnlockTabFile)}
+          fileName={pendingUnlockTabFile.name}
+          fileData={pendingUnlockTabFile.data}
+          onClose={() => setPendingUnlockTabFile(null)}
+          onUnlocked={(doc) => {
+            setPendingUnlockTabFile(null);
+            openDocumentInTab(
+              {
+                name: doc.name,
+                size: doc.size,
+                numPages: doc.numPages,
+                title: doc.title,
+                data: doc.data,
+              },
+              'view',
+            );
+          }}
+        />
       )}
     </div>
   );

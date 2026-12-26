@@ -59,7 +59,7 @@ export function ViewerToolbar({
     <div className="pointer-events-none absolute inset-x-3 bottom-4 z-20 flex justify-center">
       <nav
         aria-label="Kontrol zoom dan navigasi halaman PDF"
-        className="pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface-elevated px-2 py-1 shadow-floating"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-surface-elevated px-2 py-1 shadow-floating"
       >
         {/* Zoom controls: - 100% + */}
         <div className="flex shrink-0 items-center gap-0.5">
@@ -158,7 +158,7 @@ export function ViewerToolbar({
                 event.currentTarget.select();
               }}
               aria-label="Nomor halaman saat ini"
-              className="h-7 w-10 rounded-md border border-border bg-base px-1 text-center font-mono-tabular text-xs text-text focus:border-accent"
+              className="h-7 w-10 rounded-md border border-border-control bg-base px-1 text-center font-mono-tabular text-xs text-text focus:border-accent"
             />
             <span className="font-mono-tabular text-xs text-text-secondary">/ {numPages}</span>
           </form>

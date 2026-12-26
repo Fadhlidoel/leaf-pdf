@@ -16,7 +16,6 @@ export interface PdfSearchMatch {
 }
 
 interface IndexedTextItem {
-  str: string;
   lowerStr: string;
   left: number;
   top: number;
@@ -25,6 +24,20 @@ interface IndexedTextItem {
 }
 
 export type PdfPageTextCache = Map<number, IndexedTextItem[]>;
+
+/**
+ * Safety cap so broad single-letter queries on 500+ page documents
+ * never flood the DOM with tens of thousands of highlight spans.
+ */
+export const MAX_SEARCH_MATCHES = 2000;
+
+const YIELD_EVERY_N_PAGES = 24;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
 
 async function getIndexedPageItems(
   doc: PDFDocumentProxy,
@@ -52,7 +65,6 @@ async function getIndexedPageItems(
       const top = tx[5] - height * 0.85;
 
       items.push({
-        str: rawItem.str,
         lowerStr: rawItem.str.toLowerCase(),
         left,
         top,
@@ -69,14 +81,16 @@ async function getIndexedPageItems(
 }
 
 /**
- * Searches all pages of a PDF document case-insensitively and returns highlight coordinates
- * in normalized (scale = 1) viewport space. Supports AbortSignal and reuses a per-document text cache.
+ * Searches pages of a PDF document case-insensitively and returns highlight coordinates
+ * in normalized (scale = 1) viewport space. Supports AbortSignal, event-loop yielding,
+ * a match cap for 100-500+ page documents, and a per-document text cache.
  */
 export async function searchPdfDocument(
   doc: PDFDocumentProxy,
   rawQuery: string,
   cache: PdfPageTextCache,
   signal?: AbortSignal,
+  maxMatches = MAX_SEARCH_MATCHES,
 ): Promise<PdfSearchMatch[]> {
   const query = rawQuery.trim().toLowerCase();
   if (!query) {
@@ -86,8 +100,8 @@ export async function searchPdfDocument(
   const matches: PdfSearchMatch[] = [];
 
   for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
-    if (signal?.aborted) {
-      return [];
+    if (signal?.aborted || matches.length >= maxMatches) {
+      break;
     }
 
     const items = await getIndexedPageItems(doc, pageNumber, cache);
@@ -122,10 +136,21 @@ export async function searchPdfDocument(
         });
 
         matchIndexOnPage += 1;
+        if (matches.length >= maxMatches) {
+          break;
+        }
         searchFrom = foundAt + Math.max(1, query.length);
       }
+
+      if (matches.length >= maxMatches) {
+        break;
+      }
+    }
+
+    if (pageNumber % YIELD_EVERY_N_PAGES === 0) {
+      await yieldToEventLoop();
     }
   }
 
-  return matches;
+  return signal?.aborted ? [] : matches;
 }

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { RotateCw, X } from 'lucide-react';
 import { Button } from '../../components';
 import type { PDFDocumentProxy } from '../../services/pdf';
@@ -25,17 +25,60 @@ export function PageZoomModal({
   onRotate,
   onClose,
 }: PageZoomModalProps) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !pdfDoc) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [isOpen, pdfDoc]);
+
+  useEffect(() => {
+    if (!isOpen || !pdfDoc) return;
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey) {
+          if (active === first || !dialogRef.current.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialogRef.current.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, pdfDoc, onClose]);
 
   if (!isOpen || !pdfDoc) return null;
 
@@ -47,9 +90,11 @@ export function PageZoomModal({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label={`Zoom preview ${title}`}
+        aria-label={`Pratinjau perbesar ${title}`}
         className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-floating"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -63,13 +108,14 @@ export function PageZoomModal({
             {onRotate && (
               <Button variant="secondary" size="sm" onClick={onRotate}>
                 <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Rotate 90°</span>
+                <span>Putar 90°</span>
               </Button>
             )}
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={onClose}
-              aria-label="Tutup preview"
+              aria-label="Tutup pratinjau"
               className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-hover hover:text-text"
             >
               <X className="h-4 w-4" aria-hidden="true" />

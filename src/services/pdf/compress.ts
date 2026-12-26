@@ -218,7 +218,7 @@ async function assembleCompressedPdfInWorker(
 
     worker.onerror = (event) => {
       cleanup();
-      reject(new Error(event.message || 'Gagal menyusun PDF hasil kompresi di Web Worker.'));
+      reject(new Error(event.message || 'Gagal menyusun PDF hasil kompresi.'));
     };
 
     const transferList: ArrayBuffer[] = [];
@@ -265,7 +265,7 @@ async function renderPageAsCompressedJpeg(
       const offscreen = new OffscreenCanvas(targetWidth, targetHeight);
       const ctx = offscreen.getContext('2d');
       if (!ctx) {
-        throw new Error('OffscreenCanvas 2D context tidak tersedia untuk kompresi halaman PDF.');
+        throw new Error('Konteks kanvas 2D tidak tersedia untuk kompresi halaman PDF.');
       }
 
       ctx.fillStyle = '#ffffff';
@@ -292,7 +292,7 @@ async function renderPageAsCompressedJpeg(
 
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          throw new Error('Canvas 2D context tidak tersedia untuk kompresi halaman PDF.');
+          throw new Error('Konteks kanvas 2D tidak tersedia untuk kompresi halaman PDF.');
         }
 
         // Fill solid white background so transparent PDFs do not turn black in JPEG

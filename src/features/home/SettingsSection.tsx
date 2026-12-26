@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
+import { Button } from '../../components';
 import type { AppSettings, DefaultZoomPreference } from '../../services/settings';
 
 interface SettingsSectionProps {
@@ -27,8 +29,75 @@ export function SettingsSection({
   onUpdateSettings,
   onClearHistory,
 }: SettingsSectionProps) {
+  const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
+  const confirmDialogRef = useRef<HTMLDivElement | null>(null);
+  const confirmCancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isConfirmClearOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    confirmCancelBtnRef.current?.focus();
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsConfirmClearOpen(false);
+        return;
+      }
+
+      if (event.key === 'Tab' && confirmDialogRef.current) {
+        const focusable = Array.from(
+          confirmDialogRef.current.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey) {
+          if (
+            document.activeElement === first ||
+            !confirmDialogRef.current.contains(document.activeElement)
+          ) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (
+            document.activeElement === last ||
+            !confirmDialogRef.current.contains(document.activeElement)
+          ) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [isConfirmClearOpen]);
+
   return (
     <div className="max-w-2xl space-y-6">
+      <div>
+        <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
+          Pengaturan
+        </h1>
+        <p className="mt-1 text-[12px] text-text-secondary">
+          Atur preferensi tampilan dokumen dan penyimpanan riwayat lokal di perangkat Anda.
+        </p>
+      </div>
+
       {/* Viewer display preferences */}
       <section
         aria-labelledby="settings-viewer-heading"
@@ -39,7 +108,7 @@ export function SettingsSection({
             Tampilan dokumen
           </h2>
           <p className="text-xs text-text-secondary">
-            Preferensi ini tersimpan lokal di browser perangkat kamu.
+            Preferensi ini tersimpan lokal di perangkat Anda.
           </p>
         </div>
 
@@ -70,7 +139,11 @@ export function SettingsSection({
 
         <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
           <div className="space-y-0.5">
-            <label htmlFor="setting-open-annotation" className="block text-sm font-medium text-text">
+            <label
+              id="label-setting-open-annotation"
+              htmlFor="setting-open-annotation"
+              className="block text-sm font-medium text-text"
+            >
               Buka panel anotasi saat memilih Edit PDF
             </label>
             <p className="text-xs text-text-secondary">
@@ -81,6 +154,7 @@ export function SettingsSection({
             id="setting-open-annotation"
             type="button"
             role="switch"
+            aria-labelledby="label-setting-open-annotation"
             aria-checked={settings.openAnnotationPanelOnEdit}
             onClick={() =>
               onUpdateSettings({ openAnnotationPanelOnEdit: !settings.openAnnotationPanelOnEdit })
@@ -88,7 +162,7 @@ export function SettingsSection({
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-md border transition-colors duration-150 ${
               settings.openAnnotationPanelOnEdit
                 ? 'border-accent bg-accent'
-                : 'border-border bg-base'
+                : 'border-border-control bg-base'
             }`}
           >
             <span
@@ -119,22 +193,29 @@ export function SettingsSection({
 
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <label htmlFor="setting-store-copies" className="block text-sm font-medium text-text">
+            <label
+              id="label-setting-store-copies"
+              htmlFor="setting-store-copies"
+              className="block text-sm font-medium text-text"
+            >
               Simpan salinan lokal untuk buka cepat
             </label>
             <p className="text-xs text-text-secondary">
-              Menyimpan salinan PDF hingga 25 MB di IndexedDB agar baris di File terakhir bisa
-              dibuka langsung.
+              Menyimpan salinan PDF hingga 25 MB di penyimpanan lokal agar baris di File Terbaru
+              bisa dibuka langsung.
             </p>
           </div>
           <button
             id="setting-store-copies"
             type="button"
             role="switch"
+            aria-labelledby="label-setting-store-copies"
             aria-checked={settings.storeRecentCopies}
             onClick={() => onUpdateSettings({ storeRecentCopies: !settings.storeRecentCopies })}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-md border transition-colors duration-150 ${
-              settings.storeRecentCopies ? 'border-accent bg-accent' : 'border-border bg-base'
+              settings.storeRecentCopies
+                ? 'border-accent bg-accent'
+                : 'border-border-control bg-base'
             }`}
           >
             <span
@@ -150,23 +231,68 @@ export function SettingsSection({
 
         <div className="flex flex-col items-start justify-between gap-3 border-t border-border pt-4 sm:flex-row sm:items-center">
           <div className="space-y-0.5">
-            <p className="text-sm font-medium text-text">Daftar file terakhir</p>
+            <p className="text-sm font-medium text-text">Daftar file terbaru</p>
             <p className="font-mono-tabular text-xs text-text-secondary">
               {recentCount} file tersimpan di riwayat lokal
             </p>
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="danger"
+            size="md"
             disabled={recentCount === 0}
-            onClick={onClearHistory}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-error/40 bg-error/10 px-3 text-[13px] font-medium text-error transition-colors duration-150 hover:bg-error/20 disabled:opacity-45"
+            onClick={() => setIsConfirmClearOpen(true)}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Hapus semua riwayat</span>
-          </button>
+            <span>Hapus Semua Riwayat</span>
+          </Button>
         </div>
       </section>
+
+      {isConfirmClearOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsConfirmClearOpen(false);
+          }}
+        >
+          <div
+            ref={confirmDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-clear-history-title"
+            className="w-full max-w-sm rounded-lg border border-border bg-surface-elevated p-5 shadow-floating"
+          >
+            <h3 id="settings-clear-history-title" className="text-sm font-semibold text-text">
+              Hapus semua riwayat file?
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
+              Daftar file terbaru dan salinan lokal akan dihapus. File asli di perangkat Anda tidak
+              akan terpengaruh.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <Button
+                ref={confirmCancelBtnRef}
+                variant="secondary"
+                size="md"
+                onClick={() => setIsConfirmClearOpen(false)}
+              >
+                Batal
+              </Button>
+              <Button
+                variant="danger"
+                size="md"
+                onClick={() => {
+                  setIsConfirmClearOpen(false);
+                  onClearHistory();
+                }}
+              >
+                Hapus Riwayat
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

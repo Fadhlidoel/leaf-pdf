@@ -154,7 +154,7 @@ export function MergeGridWorkspace({
   useEffect(() => {
     onProgressChange?.({
       isProcessing: isExporting,
-      label: isExporting ? 'Merging...' : undefined,
+      label: isExporting ? 'Menggabungkan...' : undefined,
     });
   }, [isExporting, onProgressChange]);
 
@@ -256,7 +256,7 @@ export function MergeGridWorkspace({
     try {
       const files = await fileService.openFiles({
         multiple: true,
-        filters: [{ name: 'PDF Documents', extensions: ['pdf'] }],
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
       });
       await ingestOpenedFiles(files);
     } catch {
@@ -503,7 +503,8 @@ export function MergeGridWorkspace({
       showToast({
         variant: 'error',
         title: 'Gagal menggabungkan PDF',
-        description: error instanceof Error ? error.message : 'Terjadi kesalahan saat merge.',
+        description:
+          error instanceof Error ? error.message : 'Terjadi kesalahan saat menggabungkan PDF.',
       });
     } finally {
       setIsExporting(false);
@@ -538,7 +539,9 @@ export function MergeGridWorkspace({
             className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-[10px] border-[1.5px] border-dashed border-accent bg-base/88"
           >
             <div className="text-center">
-              <p className="text-sm font-semibold text-text">Drop PDF files to add to grid</p>
+              <p className="text-sm font-semibold text-text">
+                Lepaskan file PDF untuk ditambahkan ke daftar
+              </p>
               <p className="mt-1 text-xs text-text-secondary">
                 Halaman dari PDF baru akan diberi kode warna unik.
               </p>
@@ -550,10 +553,10 @@ export function MergeGridWorkspace({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em] text-text">
-              Merge &amp; Split
+              Gabung &amp; Pisah
             </h1>
             <p className="mt-0.5 text-[12px] text-text-secondary">
-              Combine multiple PDF documents into a single file
+              Satukan beberapa dokumen PDF menjadi satu file
             </p>
           </div>
 
@@ -570,7 +573,7 @@ export function MergeGridWorkspace({
               ) : (
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              <span>Add PDF</span>
+              <span>Tambah PDF</span>
             </Button>
           </div>
         </div>
@@ -585,11 +588,11 @@ export function MergeGridWorkspace({
               <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
               <div>
                 <p className="font-medium text-text">
-                  Merged PDF exported:{' '}
+                  PDF gabungan siap:{' '}
                   <span className="font-mono-tabular">{exportedInfo.fileName}</span>
                 </p>
                 <p className="font-mono-tabular text-[11px] text-text-secondary">
-                  {exportedInfo.totalPages} pages from {exportedInfo.fileCount} files ·{' '}
+                  {exportedInfo.totalPages} halaman dari {exportedInfo.fileCount} file ·{' '}
                   {formatFileSize(exportedInfo.data.byteLength)}
                 </p>
               </div>
@@ -608,7 +611,7 @@ export function MergeGridWorkspace({
                 }
               >
                 <Eye className="h-3 w-3" aria-hidden="true" />
-                <span>Open</span>
+                <span>Buka</span>
               </Button>
               <button
                 type="button"
@@ -625,9 +628,9 @@ export function MergeGridWorkspace({
         {/* Empty State or Color-Coded Page Thumbnail Grid */}
         {pages.length === 0 ? (
           <ToolInputDropzone
-            title="Drop 2 or more PDF files here to merge"
-            description="Setiap file sumber ditandai garis warna 3px unik di atas thumbnail. Seret halaman untuk mengatur ulang urutan lintas file."
-            browseLabel="Browse PDF Files"
+            title="Lepaskan 2 atau lebih file PDF ke sini untuk digabung"
+            description="Setiap file sumber ditandai garis warna 3px unik di atas pratinjau. Seret halaman untuk mengatur ulang urutan lintas file."
+            browseLabel="Pilih File PDF"
             isDragActive={isExternalDragActive}
             showRecentFiles
             onBrowseFiles={() => void handleAddPdfClick()}
@@ -714,8 +717,8 @@ export function MergeGridWorkspace({
                           e.stopPropagation();
                           setZoomPageId(pageItem.id);
                         }}
-                        aria-label={`Zoom preview halaman ${index + 1}`}
-                        title="Zoom Preview"
+                        aria-label={`Pratinjau perbesar halaman ${index + 1}`}
+                        title="Pratinjau Perbesar"
                         className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border-strong bg-surface-elevated/95 text-text shadow-floating transition-colors hover:border-accent hover:text-accent"
                       >
                         <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
@@ -727,7 +730,7 @@ export function MergeGridWorkspace({
                           handleRotatePage(pageItem.id);
                         }}
                         aria-label={`Putar halaman ${index + 1} 90 derajat`}
-                        title="Rotate 90°"
+                        title="Putar 90°"
                         className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border-strong bg-surface-elevated/95 text-text shadow-floating transition-colors hover:border-accent hover:text-accent"
                       >
                         <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -739,7 +742,7 @@ export function MergeGridWorkspace({
                           handleDeletePage(pageItem.id);
                         }}
                         aria-label={`Hapus halaman ${index + 1}`}
-                        title="Delete Page"
+                        title="Hapus Halaman"
                         className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border-strong bg-surface-elevated/95 text-text shadow-floating transition-colors hover:border-error hover:text-error"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -750,7 +753,7 @@ export function MergeGridWorkspace({
                   {/* Card Footer */}
                   <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-[11px] text-text-secondary">
                     <span className="shrink-0 font-mono-tabular font-medium text-text">
-                      Page {index + 1}
+                      Halaman {index + 1}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-right text-text-muted">
                       {source.name}
@@ -771,14 +774,14 @@ export function MergeGridWorkspace({
       <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-surface lg:w-[320px] lg:border-t-0 lg:border-l">
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-5 py-4">
           <SlidersHorizontal className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
-          <h2 className="text-[14px] font-semibold text-text">Merge Settings</h2>
+          <h2 className="text-[14px] font-semibold text-text">Pengaturan Gabung</h2>
         </div>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           {/* Source Files List with drag-reorder & color dot */}
           <div className="space-y-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Source Files ({sources.length})
+              File Sumber ({sources.length})
             </p>
             {sources.length === 0 ? (
               <p className="rounded-lg border border-border bg-base px-3.5 py-3 text-xs text-text-muted">
@@ -822,8 +825,7 @@ export function MergeGridWorkspace({
                             {src.name}
                           </p>
                           <p className="font-mono-tabular text-[11px] text-text-muted">
-                            {remaining} {remaining === 1 ? 'page' : 'pages'} ·{' '}
-                            {formatFileSize(src.size)}
+                            {remaining} halaman · {formatFileSize(src.size)}
                           </p>
                         </div>
                       </div>
@@ -849,7 +851,7 @@ export function MergeGridWorkspace({
               htmlFor="merge-output-filename"
               className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted"
             >
-              Output Filename
+              Nama File Output
             </label>
             <input
               id="merge-output-filename"
@@ -860,20 +862,19 @@ export function MergeGridWorkspace({
                 setOutputName(e.target.value);
                 setIsOutputNameDirty(true);
               }}
-              placeholder="merged-document.pdf"
-              className="h-9 w-full rounded-md border border-border bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
+              placeholder="dokumen-gabungan.pdf"
+              className="h-9 w-full rounded-md border border-border-control bg-surface-elevated px-3 font-mono-tabular text-[12px] text-text placeholder:text-text-muted focus:border-accent disabled:opacity-45"
             />
           </div>
 
           {/* Summary Card */}
           <div className="rounded-lg border border-border bg-base p-3.5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-text-muted">
-              Summary
+              Ringkasan
             </p>
             <p className="mt-1.5 font-mono-tabular text-[12px] text-text-secondary">
-              Total: <span className="font-medium text-text">{pages.length} pages</span> from{' '}
-              <span className="font-medium text-text">{sources.length}</span>{' '}
-              {sources.length === 1 ? 'file' : 'files'}
+              Total: <span className="font-medium text-text">{pages.length} halaman</span> dari{' '}
+              <span className="font-medium text-text">{sources.length}</span> file
             </p>
             {sources.length === 1 && (
               <p className="mt-1 text-[11px] text-text-muted">
@@ -895,10 +896,10 @@ export function MergeGridWorkspace({
             {isExporting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Exporting PDF...</span>
+                <span>Mengekspor PDF...</span>
               </>
             ) : (
-              <span>Export Merged PDF</span>
+              <span>Gabungkan &amp; Simpan PDF</span>
             )}
           </Button>
         </div>
@@ -913,7 +914,7 @@ export function MergeGridWorkspace({
         title={zoomSource?.name ?? ''}
         subtitle={
           zoomPage
-            ? `Output Page ${zoomOutputIndex} (Source Page ${zoomPage.sourcePageNumber})`
+            ? `Halaman Output ${zoomOutputIndex} (Halaman Asal ${zoomPage.sourcePageNumber})`
             : undefined
         }
         onRotate={zoomPage ? () => handleRotatePage(zoomPage.id) : undefined}

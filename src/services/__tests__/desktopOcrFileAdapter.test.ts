@@ -6,7 +6,11 @@ import {
   setDesktopBridgeAdapter,
   webFallbackBridge,
 } from '../desktopBridge/index.ts';
-import { initDesktopRuntime } from '../desktopBridge/tauriBootstrap.ts';
+import {
+  createHybridSecurityBackend,
+  initDesktopRuntime,
+} from '../desktopBridge/tauriBootstrap.ts';
+import { PdfPasswordError, type PdfSecurityBackend } from '../pdf/security.ts';
 import {
   buildSaveFilters,
   extractFileNameFromPath,
@@ -105,9 +109,54 @@ describe('Path-based FileAdapter contract', () => {
     expect(inferMimeTypeFromName('doc.PDF')).toBe('application/pdf');
     expect(inferMimeTypeFromName('archive.zip')).toBe('application/zip');
     expect(buildSaveFilters({ defaultName: 'out.pdf' })).toEqual([
-      { name: 'PDF Document', extensions: ['pdf'] },
+      { name: 'Dokumen PDF', extensions: ['pdf'] },
     ]);
     expect(initDesktopRuntime()).toBe(false);
+  });
+
+  it('uses native qpdf when available, falls back to WASM on missing binary, and preserves PdfPasswordError', async () => {
+    const sample = new Uint8Array([37, 80, 68, 70, 45]);
+    const wasmBytes = new Uint8Array([37, 80, 68, 70, 45, 49]);
+    const nativeBytes = new Uint8Array([37, 80, 68, 70, 45, 50]);
+
+    const fallbackBackend: PdfSecurityBackend = {
+      encrypt: vi.fn(async () => wasmBytes),
+      decrypt: vi.fn(async () => wasmBytes),
+    };
+
+    // Case 1: Native succeeds
+    const healthyNative: PdfSecurityBackend = {
+      encrypt: vi.fn(async () => nativeBytes),
+      decrypt: vi.fn(async () => nativeBytes),
+    };
+    const hybridHealthy = createHybridSecurityBackend(healthyNative, fallbackBackend);
+    expect(await hybridHealthy.encrypt(sample, { userPassword: 'pw' })).toEqual(nativeBytes);
+    expect(fallbackBackend.encrypt).not.toHaveBeenCalled();
+
+    // Case 2: Native not installed -> falls back to WASM automatically
+    const missingNative: PdfSecurityBackend = {
+      encrypt: vi.fn(async () => {
+        throw new Error('TOOL_NOT_INSTALLED: qpdf tidak ditemukan.');
+      }),
+      decrypt: vi.fn(async () => {
+        throw new Error('TOOL_NOT_INSTALLED: qpdf tidak ditemukan.');
+      }),
+    };
+    const hybridFallback = createHybridSecurityBackend(missingNative, fallbackBackend);
+    expect(await hybridFallback.encrypt(sample, { userPassword: 'pw' })).toEqual(wasmBytes);
+    expect(await hybridFallback.decrypt(sample, 'pw')).toEqual(wasmBytes);
+
+    // Case 3: Wrong password -> PdfPasswordError propagates without retrying fallback
+    const wrongPassNative: PdfSecurityBackend = {
+      encrypt: vi.fn(async () => nativeBytes),
+      decrypt: vi.fn(async () => {
+        throw new PdfPasswordError('INVALID_PASSWORD', 'Kata sandi salah.');
+      }),
+    };
+    const hybridWrongPass = createHybridSecurityBackend(wrongPassNative, fallbackBackend);
+    await expect(hybridWrongPass.decrypt(sample, 'wrong')).rejects.toBeInstanceOf(
+      PdfPasswordError,
+    );
   });
 });
 
