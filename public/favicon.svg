@@ -1,5 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
-  <rect x="24" y="24" width="464" height="464" rx="108" fill="#0E0F11" stroke="#2A2E34" stroke-width="16"/>
-  <path d="M398 114C260 114 146 172 118 326C114 348 126 365 146 371C290 406 398 296 398 114Z" fill="#CBF23D"/>
-  <path d="M118 400C172 324 242 260 330 208" stroke="#0E0F11" stroke-width="28" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <clipPath id="leafpdf-paper-clip">
+      <path d="M36 16H92A10 10 0 0 1 102 26V102A10 10 0 0 1 92 112H36A10 10 0 0 1 26 102V26A10 10 0 0 1 36 16Z"/>
+    </clipPath>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0E0F11"/>
+  <path d="M36 16H92A10 10 0 0 1 102 26V102A10 10 0 0 1 92 112H36A10 10 0 0 1 26 102V26A10 10 0 0 1 36 16Z" fill="#F2F4F3"/>
+  <g clip-path="url(#leafpdf-paper-clip)">
+    <path d="M20 10H110V52C82 67 47 61 20 35Z" fill="#CBF23D"/>
+    <path d="M94 27C77 42 56 47 36 39" stroke="#0E0F11" stroke-width="5" stroke-linecap="round" fill="none"/>
+  </g>
+  <path fill-rule="evenodd" d="M37 74H46.5C50.5 74 52.8 76.4 52.8 81.2C52.8 86 50.5 88.5 46.5 88.5H42V98H37V74ZM42 78.2V84.3H46C47.4 84.3 48.1 83.4 48.1 81.25C48.1 79.1 47.4 78.2 46 78.2H42Z" fill="#0E0F11"/>
+  <path fill-rule="evenodd" d="M56 74H64.2C70 74 73.2 78.2 73.2 86C73.2 93.8 70 98 64.2 98H56V74ZM61 78.4V93.6H64C66.8 93.6 68.2 91.2 68.2 86C68.2 80.8 66.8 78.4 64 78.4H61Z" fill="#0E0F11"/>
+  <path d="M76.5 74H91V78.4H81.5V84H89.5V88.4H81.5V98H76.5V74Z" fill="#0E0F11"/>
 </svg>

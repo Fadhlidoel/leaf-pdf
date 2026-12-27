@@ -12,6 +12,12 @@ export {
 } from './batch/types.ts';
 export { Button, type ButtonProps } from './Button.tsx';
 export { CommandPalette, type CommandItem } from './CommandPalette.tsx';
+export {
+  LeafPdfBrand,
+  LeafPdfMark,
+  type LeafPdfBrandProps,
+  type LeafPdfMarkProps,
+} from './LeafPdfLogo.tsx';
 export { ProtectPdfModal } from './ProtectPdfModal.tsx';
 export { SavePdfDialog } from './SavePdfDialog.tsx';
 export { ToastProvider } from './ToastProvider.tsx';
