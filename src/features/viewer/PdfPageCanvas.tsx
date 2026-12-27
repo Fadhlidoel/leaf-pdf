@@ -1,13 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import {
-  AlertCircle,
-  ArrowDown,
-  ArrowUp,
-  GripVertical,
-  RotateCcw,
-  RotateCw,
-  Trash2,
-} from 'lucide-react';
+import { memo, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { AlertCircle, RotateCw } from 'lucide-react';
 import {
   isRenderCancelledError,
   type PageRotationDelta,
@@ -37,11 +29,6 @@ interface PdfPageCanvasProps {
   scale: number;
   dimensions: PdfPageDimensions;
   isInRenderWindow: boolean;
-  canDelete: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  isDragging: boolean;
-  isDragOver: boolean;
   activeTool: AnnotationTool;
   toolSettings: AnnotationToolSettings;
   stagedImage: StagedImageAsset | null;
@@ -54,13 +41,7 @@ interface PdfPageCanvasProps {
   readingMode?: boolean;
   onDimensionsResolved: (sourcePageNumber: number, dimensions: PdfPageDimensions) => void;
   registerElement: (pageId: string, el: HTMLDivElement | null) => void;
-  onRotate: (pageId: string, delta: 90 | -90 | 180) => void;
-  onDelete: (pageId: string) => void;
-  onMove: (pageId: string, direction: -1 | 1) => void;
-  onDragStart: (pageId: string) => void;
-  onDragOver: (pageId: string) => void;
-  onDrop: (pageId: string) => void;
-  onDragEnd: () => void;
+  onOpenContextMenu: (pageId: string, x: number, y: number) => void;
   onSelectAnnotation: (id: string | null) => void;
   onAddAnnotation: (annotation: PdfAnnotation) => void;
   onMoveAnnotation: (id: string, dx: number, dy: number) => void;
@@ -89,11 +70,6 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
   scale,
   dimensions,
   isInRenderWindow,
-  canDelete,
-  canMoveUp,
-  canMoveDown,
-  isDragging,
-  isDragOver,
   activeTool,
   toolSettings,
   stagedImage,
@@ -106,13 +82,7 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
   readingMode = false,
   onDimensionsResolved,
   registerElement,
-  onRotate,
-  onDelete,
-  onMove,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  onDragEnd,
+  onOpenContextMenu,
   onSelectAnnotation,
   onAddAnnotation,
   onMoveAnnotation,
@@ -251,133 +221,23 @@ export const PdfPageCanvas = memo(function PdfPageCanvas({
     [pageId, registerElement],
   );
 
-  function handleDragStart(event: DragEvent<HTMLDivElement>) {
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', pageId);
-    onDragStart(pageId);
-  }
-
-  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+  function handleContextMenu(event: MouseEvent<HTMLDivElement>) {
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    onDragOver(pageId);
-  }
-
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    onDrop(pageId);
+    onOpenContextMenu(pageId, event.clientX, event.clientY);
   }
 
   const showRenderedCanvas = isInRenderWindow && renderState === 'rendered';
   const showError = isInRenderWindow && renderState === 'error';
-  const actionBtnClass =
-    'inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text disabled:opacity-35';
 
   return (
     <div
       ref={handleElementRef}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
+      onContextMenu={handleContextMenu}
       data-page-id={pageId}
       data-display-page={displayPageNumber}
       aria-label={`Halaman ${displayPageNumber}`}
-      className={`group mx-auto flex shrink-0 flex-col items-center gap-1.5 rounded-md transition-opacity ${
-        isDragging ? 'opacity-45' : ''
-      } ${isDragOver ? 'ring-2 ring-accent ring-offset-4 ring-offset-base' : ''}`}
+      className="group mx-auto flex shrink-0 flex-col items-center rounded-md"
     >
-      {/* Direct page action bar (only this bar is draggable so annotations on canvas drag freely) */}
-      <div
-        draggable
-        onDragStart={handleDragStart}
-        onDragEnd={onDragEnd}
-        style={{ width: `${Math.max(260, displayWidth)}px` }}
-        className="flex max-w-full cursor-grab items-center justify-between gap-2 rounded-lg border border-border bg-surface/95 px-2.5 py-1 text-xs active:cursor-grabbing"
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            title="Seret halaman untuk mengubah urutan"
-            className="inline-flex cursor-grab items-center text-text-secondary active:cursor-grabbing"
-          >
-            <GripVertical className="h-4 w-4" />
-          </span>
-          <span className="font-mono-tabular font-medium text-text">
-            Hal. {displayPageNumber}
-          </span>
-          {rotationDelta !== 0 && (
-            <span className="rounded-md bg-base px-1.5 py-0.5 font-mono-tabular text-xs text-accent">
-              +{rotationDelta}°
-            </span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => onRotate(pageId, -90)}
-            aria-label={`Putar halaman ${displayPageNumber} ke kiri 90 derajat`}
-            title="Putar kiri 90°"
-            className={actionBtnClass}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onRotate(pageId, 90)}
-            aria-label={`Putar halaman ${displayPageNumber} ke kanan 90 derajat`}
-            title="Putar kanan 90°"
-            className={actionBtnClass}
-          >
-            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onRotate(pageId, 180)}
-            aria-label={`Putar halaman ${displayPageNumber} 180 derajat`}
-            title="Putar 180°"
-            className="inline-flex h-8 items-center justify-center rounded-md px-1.5 font-mono-tabular text-xs text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text"
-          >
-            180°
-          </button>
-
-          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
-
-          <button
-            type="button"
-            disabled={!canMoveUp}
-            onClick={() => onMove(pageId, -1)}
-            aria-label={`Pindahkan halaman ${displayPageNumber} ke atas`}
-            title="Pindah ke atas"
-            className={actionBtnClass}
-          >
-            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            disabled={!canMoveDown}
-            onClick={() => onMove(pageId, 1)}
-            aria-label={`Pindahkan halaman ${displayPageNumber} ke bawah`}
-            title="Pindah ke bawah"
-            className={actionBtnClass}
-          >
-            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-
-          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
-
-          <button
-            type="button"
-            disabled={!canDelete}
-            onClick={() => onDelete(pageId)}
-            aria-label={`Hapus halaman ${displayPageNumber}`}
-            title={canDelete ? 'Hapus halaman' : 'Minimal 1 halaman harus tersisa'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-error/15 hover:text-error disabled:opacity-35"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
       {/* Rendered page surface (isolated with 1px border & ambient paper shadow per DESIGN.md) */}
       <div
         style={{

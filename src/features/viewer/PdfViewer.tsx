@@ -87,6 +87,7 @@ import type {
   StagedImageAsset,
   StagedSignatureAsset,
 } from './PageAnnotationOverlay.tsx';
+import { PageContextMenu, type PageContextMenuState } from './PageContextMenu.tsx';
 import { PdfPageCanvas } from './PdfPageCanvas.tsx';
 import { SignatureModal, type CreatedSignaturePayload } from './SignatureModal.tsx';
 import { ThumbnailSidebar } from './ThumbnailSidebar.tsx';
@@ -376,9 +377,8 @@ export function PdfViewer({
   const [isProtectModalOpen, setIsProtectModalOpen] = useState(false);
   const createdObjectUrlsRef = useRef<string[]>([]);
 
-  // Direct drag-and-drop state on main reading canvas
-  const [draggingPageId, setDraggingPageId] = useState<string | null>(null);
-  const [dragOverPageId, setDragOverPageId] = useState<string | null>(null);
+  // Right-click context menu state for pages
+  const [pageContextMenu, setPageContextMenu] = useState<PageContextMenuState | null>(null);
 
   // Save / export & unsaved-changes guard state
   const [lastSavedSnapshot, setLastSavedSnapshot] = useState<EditorSnapshot | null>(null);
@@ -1068,29 +1068,13 @@ export function PdfViewer({
     });
   }, []);
 
-  // Main-canvas drag-and-drop handlers
-  const handleCanvasDragStart = useCallback((pageId: string) => {
-    setDraggingPageId(pageId);
+  // Right-click context menu handlers
+  const handleOpenPageContextMenu = useCallback((pageId: string, x: number, y: number) => {
+    setPageContextMenu({ pageId, x, y });
   }, []);
 
-  const handleCanvasDragOver = useCallback((pageId: string) => {
-    setDragOverPageId(pageId);
-  }, []);
-
-  const handleCanvasDrop = useCallback(
-    (targetId: string) => {
-      if (draggingPageId && draggingPageId !== targetId) {
-        handleReorderPages(draggingPageId, targetId);
-      }
-      setDraggingPageId(null);
-      setDragOverPageId(null);
-    },
-    [draggingPageId, handleReorderPages],
-  );
-
-  const handleCanvasDragEnd = useCallback(() => {
-    setDraggingPageId(null);
-    setDragOverPageId(null);
+  const handleClosePageContextMenu = useCallback(() => {
+    setPageContextMenu(null);
   }, []);
 
   const handleOpenSaveDialog = useCallback(() => {
@@ -2230,11 +2214,6 @@ export function PdfViewer({
                     scale={scale}
                     dimensions={pageDimensions[spec.sourcePageNumber] ?? loadState.defaultPageSize}
                     isInRenderWindow={renderWindowIds.has(spec.id)}
-                    canDelete={organizedPages.length > 1}
-                    canMoveUp={index > 0}
-                    canMoveDown={index < organizedPages.length - 1}
-                    isDragging={draggingPageId === spec.id}
-                    isDragOver={dragOverPageId === spec.id && draggingPageId !== spec.id}
                     activeTool={activeFeature === 'edit' ? activeTool : 'select'}
                     toolSettings={toolSettings}
                     stagedImage={stagedImage}
@@ -2249,13 +2228,7 @@ export function PdfViewer({
                     readingMode={readingMode}
                     onDimensionsResolved={handleDimensionsResolved}
                     registerElement={registerElement}
-                    onRotate={handleRotatePage}
-                    onDelete={handleDeletePage}
-                    onMove={handleMovePage}
-                    onDragStart={handleCanvasDragStart}
-                    onDragOver={handleCanvasDragOver}
-                    onDrop={handleCanvasDrop}
-                    onDragEnd={handleCanvasDragEnd}
+                    onOpenContextMenu={handleOpenPageContextMenu}
                     onSelectAnnotation={setSelectedAnnotationId}
                     onAddAnnotation={handleAddAnnotation}
                     onMoveAnnotation={handleMoveAnnotation}
@@ -2339,6 +2312,30 @@ export function PdfViewer({
           />
         )}
       </div>
+
+      {pageContextMenu &&
+        !isOrganizeMode &&
+        (() => {
+          const idx = organizedPages.findIndex((spec) => spec.id === pageContextMenu.pageId);
+          if (idx < 0) return null;
+          const spec = organizedPages[idx];
+          return (
+            <PageContextMenu
+              pageId={spec.id}
+              displayPageNumber={idx + 1}
+              rotationDelta={spec.rotationDelta}
+              x={pageContextMenu.x}
+              y={pageContextMenu.y}
+              canMoveUp={idx > 0}
+              canMoveDown={idx < organizedPages.length - 1}
+              canDelete={organizedPages.length > 1}
+              onRotate={handleRotatePage}
+              onMove={handleMovePage}
+              onDelete={handleDeletePage}
+              onClose={handleClosePageContextMenu}
+            />
+          );
+        })()}
 
       {isPaletteOpen && (
         <CommandPalette

@@ -152,7 +152,7 @@ export function WorkspaceFeatureBar({
         <div
           role="search"
           aria-label="Cari teks dalam PDF"
-          className="flex min-h-[36px] items-center gap-1 rounded-md border border-border-control bg-base px-2"
+          className="flex min-h-[36px] items-center gap-1 rounded-md border border-border-control bg-base px-2 transition-colors duration-150 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent"
         >
           {isSearching ? (
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden="true" />
@@ -184,7 +184,7 @@ export function WorkspaceFeatureBar({
               }
             }}
             placeholder="Cari..."
-            className="w-28 rounded-sm bg-transparent px-1 py-1 text-[13px] text-text placeholder:text-text-secondary disabled:opacity-50 lg:w-32 xl:w-40"
+            className="w-28 rounded-sm bg-transparent px-1 py-1 text-[13px] text-text placeholder:text-text-secondary outline-none focus:outline-none focus-visible:outline-none disabled:opacity-50 lg:w-32 xl:w-40"
           />
 
           {counterLabel && (
