@@ -266,11 +266,19 @@ const RENDER_BUFFER_PX = 600;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.25;
+const MIN_GRID_ZOOM = 0.75;
+const MAX_GRID_ZOOM = 2.0;
+const GRID_ZOOM_STEP = 0.15;
+const DEFAULT_GRID_ZOOM = 1.0;
 const SEARCH_DEBOUNCE_MS = 180;
 const MAX_HISTORY_ENTRIES = 50;
 
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(3))));
+}
+
+function clampGridZoom(value: number): number {
+  return Math.min(MAX_GRID_ZOOM, Math.max(MIN_GRID_ZOOM, Number(value.toFixed(2))));
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -349,6 +357,7 @@ export function PdfViewer({
   );
   const [readingMode, setReadingMode] = useState(false);
   const [isOrganizeMode, setIsOrganizeMode] = useState(false);
+  const [gridZoom, setGridZoom] = useState<number>(DEFAULT_GRID_ZOOM);
 
   const toggleReadingMode = useCallback(() => {
     setReadingMode((prev) => !prev);
@@ -1492,20 +1501,32 @@ export function PdfViewer({
   }, [clampedCurrentPage, scrollToPage]);
 
   const handleZoomIn = useCallback(() => {
+    if (isOrganizeMode) {
+      setGridZoom((prev) => clampGridZoom(prev + GRID_ZOOM_STEP));
+      return;
+    }
     const nextStep = Math.floor(scale / ZOOM_STEP + 0.001) * ZOOM_STEP + ZOOM_STEP;
     setCustomScale(clampZoom(nextStep));
     setZoomMode('custom');
-  }, [scale]);
+  }, [isOrganizeMode, scale]);
 
   const handleZoomOut = useCallback(() => {
+    if (isOrganizeMode) {
+      setGridZoom((prev) => clampGridZoom(prev - GRID_ZOOM_STEP));
+      return;
+    }
     const prevStep = Math.ceil(scale / ZOOM_STEP - 0.001) * ZOOM_STEP - ZOOM_STEP;
     setCustomScale(clampZoom(prevStep));
     setZoomMode('custom');
-  }, [scale]);
+  }, [isOrganizeMode, scale]);
 
   const handleFitWidth = useCallback(() => {
+    if (isOrganizeMode) {
+      setGridZoom(DEFAULT_GRID_ZOOM);
+      return;
+    }
     setZoomMode('fit-width');
-  }, []);
+  }, [isOrganizeMode]);
 
   const handleFitPage = useCallback(() => {
     setZoomMode('fit-page');
@@ -1931,12 +1952,14 @@ export function PdfViewer({
     }
     report({
       pageSummary: `Halaman ${clampedCurrentPage} / ${totalPages}`,
-      zoomPercent: Math.round(scale * 100),
+      zoomPercent: isOrganizeMode ? Math.round(gridZoom * 100) : Math.round(scale * 100),
       readingMode,
       onToggleReadingMode: toggleReadingMode,
     });
   }, [
     clampedCurrentPage,
+    gridZoom,
+    isOrganizeMode,
     loadState.status,
     readingMode,
     scale,
@@ -2179,6 +2202,8 @@ export function PdfViewer({
                   pages={organizedPages}
                   defaultPageSize={loadState.defaultPageSize}
                   pageDimensions={pageDimensions}
+                  gridZoom={gridZoom}
+                  onGridZoomChange={setGridZoom}
                   onRotatePage={handleRotatePage}
                   onDeletePage={handleDeletePage}
                   onMovePage={handleMovePage}
