@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import {
   BottomStatusBar,
@@ -15,6 +15,7 @@ import {
 import {
   closeDesktopWindow,
   minimizeDesktopWindow,
+  subscribeDesktopWindowMaximized,
   toggleMaximizeDesktopWindow,
 } from './services/desktopBridge/tauriBootstrap.ts';
 import { fileService, type OpenedFile } from './services/file';
@@ -127,8 +128,27 @@ function LeafPdfShell() {
   const [viewerStatusByTab, setViewerStatusByTab] = useState<
     Record<string, StatusBarViewerInfo | null>
   >({});
+  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
 
   const viewerHandlesRef = useRef<Map<string, PdfViewerHandle>>(new Map());
+
+  useEffect(() => {
+    let active = true;
+    let cleanup: (() => void) | null = null;
+    void subscribeDesktopWindowMaximized((maximized) => {
+      if (active) setIsWindowMaximized(maximized);
+    }).then((unlisten) => {
+      if (!active) {
+        unlisten();
+      } else {
+        cleanup = unlisten;
+      }
+    });
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, []);
 
   const handleUpdateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => {
@@ -448,8 +468,11 @@ function LeafPdfShell() {
         onCloseTab={handleRequestCloseTab}
         onOpenNewTab={() => void handleOpenNewTab()}
         onWindowMinimize={() => void minimizeDesktopWindow()}
-        onWindowMaximize={() => void toggleMaximizeDesktopWindow()}
+        onWindowMaximize={() => {
+          void toggleMaximizeDesktopWindow().then(setIsWindowMaximized);
+        }}
         onWindowClose={() => void closeDesktopWindow()}
+        isWindowMaximized={isWindowMaximized}
       />
 
       {/* Persistent Workspace Body — all open tabs remain mounted */}

@@ -1,5 +1,4 @@
 import {
-  ChevronDown,
   ChevronUp,
   Highlighter,
   ImagePlus,
@@ -14,6 +13,7 @@ import {
   Stamp,
   Type,
   Undo2,
+  Wrench,
 } from 'lucide-react';
 import type { AnnotationTool } from './PageAnnotationOverlay.tsx';
 import type { WorkspaceFeatureMode } from './WorkspaceFeatureBar.tsx';
@@ -26,6 +26,9 @@ interface FloatingToolPillProps {
   canRedo: boolean;
   isSaving: boolean;
   isCollapsed: boolean;
+  isVisible?: boolean;
+  onInteractionStart?: () => void;
+  onInteractionEnd?: () => void;
   onToggleCollapse: () => void;
   onSelectTool: (tool: AnnotationTool) => void;
   onToggleOrganize: () => void;
@@ -57,6 +60,9 @@ export function FloatingToolPill({
   canRedo,
   isSaving,
   isCollapsed,
+  isVisible = true,
+  onInteractionStart,
+  onInteractionEnd,
   onToggleCollapse,
   onSelectTool,
   onToggleOrganize,
@@ -65,23 +71,7 @@ export function FloatingToolPill({
   onRedo,
   onRotateCurrentPage,
 }: FloatingToolPillProps) {
-  if (isCollapsed) {
-    return (
-      <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2">
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          aria-expanded={false}
-          aria-label="Tampilkan bilah alat"
-          className="pointer-events-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-3 text-[13px] font-medium text-text-secondary shadow-floating transition-colors duration-150 hover:text-text"
-        >
-          <span>Alat {activeFeature === 'edit' ? 'Edit' : 'Lihat'}</span>
-          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      </div>
-    );
-  }
-
+  const expandLabel = activeFeature === 'edit' ? 'Tampilkan alat edit' : 'Tampilkan alat lihat';
   const toolBtnBase =
     'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] font-medium transition-colors duration-150 disabled:opacity-35 2xl:px-2.5';
   const iconBtnBase =
@@ -89,11 +79,47 @@ export function FloatingToolPill({
 
   return (
     <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex justify-center">
-      <div
-        role="toolbar"
-        aria-label={activeFeature === 'edit' ? 'Alat edit PDF' : 'Alat lihat PDF'}
-        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-surface-elevated px-1.5 py-1 shadow-floating"
-      >
+      {isCollapsed ? (
+        <div
+          key="collapsed"
+          data-floating-bar-surface
+          onMouseEnter={onInteractionStart}
+          onMouseLeave={onInteractionEnd}
+          onFocusCapture={onInteractionStart}
+          onBlurCapture={onInteractionEnd}
+          className={`inline-flex items-center justify-center rounded-lg border border-border bg-surface-elevated p-1 transition-opacity duration-150 ease-out ${
+            isVisible
+              ? 'pointer-events-auto opacity-100 shadow-floating'
+              : 'pointer-events-none opacity-0 shadow-none'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-expanded={false}
+            aria-label={expandLabel}
+            title={expandLabel}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface hover:text-text active:bg-base"
+          >
+            <Wrench className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        <div
+          key="expanded"
+          role="toolbar"
+          data-floating-bar-surface
+          aria-label={activeFeature === 'edit' ? 'Alat edit PDF' : 'Alat lihat PDF'}
+          onMouseEnter={onInteractionStart}
+          onMouseLeave={onInteractionEnd}
+          onFocusCapture={onInteractionStart}
+          onBlurCapture={onInteractionEnd}
+          className={`flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface-elevated px-1.5 py-1 transition-opacity duration-150 ease-out ${
+            isVisible
+              ? 'pointer-events-auto opacity-100 shadow-floating'
+              : 'pointer-events-none opacity-0 shadow-none'
+          }`}
+        >
         {activeFeature === 'edit' ? (
           <>
             {EDIT_TOOLS.map((tool) => {
@@ -227,7 +253,8 @@ export function FloatingToolPill({
         >
           <ChevronUp className="h-4 w-4" aria-hidden="true" />
         </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

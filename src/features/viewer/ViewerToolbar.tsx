@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Maximize2, Minus, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Maximize2, Minus, MoveHorizontal, Plus } from 'lucide-react';
 
 export type ZoomMode = 'fit-width' | 'fit-page' | 'custom';
 
@@ -10,6 +10,9 @@ interface ViewerToolbarProps {
   zoomMode: ZoomMode;
   canZoomOut: boolean;
   canZoomIn: boolean;
+  isVisible?: boolean;
+  onInteractionStart?: () => void;
+  onInteractionEnd?: () => void;
   onPrevPage: () => void;
   onNextPage: () => void;
   onJumpToPage: (pageNumber: number) => void;
@@ -26,6 +29,9 @@ export function ViewerToolbar({
   zoomMode,
   canZoomOut,
   canZoomIn,
+  isVisible = true,
+  onInteractionStart,
+  onInteractionEnd,
   onPrevPage,
   onNextPage,
   onJumpToPage,
@@ -58,8 +64,17 @@ export function ViewerToolbar({
   return (
     <div className="pointer-events-none absolute inset-x-3 bottom-4 z-20 flex justify-center">
       <nav
+        data-floating-bar-surface
         aria-label="Kontrol zoom dan navigasi halaman PDF"
-        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border border-border bg-surface-elevated px-2 py-1 shadow-floating"
+        onMouseEnter={onInteractionStart}
+        onMouseLeave={onInteractionEnd}
+        onFocusCapture={onInteractionStart}
+        onBlurCapture={onInteractionEnd}
+        className={`flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface-elevated px-2 py-1 transition-opacity duration-150 ease-out ${
+          isVisible
+            ? 'pointer-events-auto opacity-100 shadow-floating'
+            : 'pointer-events-none opacity-0 shadow-none'
+        }`}
       >
         {/* Zoom controls: - 100% + */}
         <div className="flex shrink-0 items-center gap-0.5">
@@ -95,20 +110,21 @@ export function ViewerToolbar({
 
         <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
 
-        {/* Fit controls: labeled "Muat lebar" + fit page */}
+        {/* Fit controls: icon-only fit-width + fit-page */}
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={onFitWidth}
+            aria-label="Sesuaikan lebar halaman"
             aria-pressed={zoomMode === 'fit-width'}
             title="Sesuaikan lebar halaman (Ctrl+0)"
-            className={`inline-flex h-9 shrink-0 items-center justify-center rounded-md px-2.5 text-[13px] font-medium transition-colors duration-150 ${
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors duration-150 ${
               zoomMode === 'fit-width'
                 ? 'bg-surface text-accent'
                 : 'text-text-secondary hover:bg-surface hover:text-text active:bg-base'
             }`}
           >
-            Muat lebar
+            <MoveHorizontal className="h-4 w-4" aria-hidden="true" />
           </button>
 
           <button

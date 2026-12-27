@@ -298,9 +298,32 @@ export async function minimizeDesktopWindow(): Promise<void> {
   await getCurrentWindow().minimize();
 }
 
-export async function toggleMaximizeDesktopWindow(): Promise<void> {
-  if (!isTauri()) return;
-  await getCurrentWindow().toggleMaximize();
+export async function isDesktopWindowMaximized(): Promise<boolean> {
+  if (!isTauri()) return false;
+  return getCurrentWindow().isMaximized();
+}
+
+export async function toggleMaximizeDesktopWindow(): Promise<boolean> {
+  if (!isTauri()) return false;
+  const win = getCurrentWindow();
+  await win.toggleMaximize();
+  return win.isMaximized();
+}
+
+export async function subscribeDesktopWindowMaximized(
+  onChange: (isMaximized: boolean) => void,
+): Promise<() => void> {
+  if (!isTauri()) return () => {};
+  const win = getCurrentWindow();
+  onChange(await win.isMaximized());
+  const unlisten = await win.onResized(async () => {
+    try {
+      onChange(await win.isMaximized());
+    } catch {
+      // Ignore resize race while window is closing.
+    }
+  });
+  return unlisten;
 }
 
 export async function closeDesktopWindow(): Promise<void> {

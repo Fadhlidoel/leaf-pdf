@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type Ref,
 } from 'react';
 import {
@@ -28,7 +29,6 @@ import {
   RotateCw,
   Search,
   Signature,
-  SlidersHorizontal,
   Stamp,
   Trash2,
   Undo2,
@@ -273,6 +273,9 @@ const GRID_ZOOM_STEP = 0.15;
 const DEFAULT_GRID_ZOOM = 1.0;
 const SEARCH_DEBOUNCE_MS = 180;
 const MAX_HISTORY_ENTRIES = 50;
+const FLOATING_BARS_IDLE_HIDE_MS = 1200;
+const POINTER_REVEAL_THRESHOLD_PX = 24;
+const POINTER_ACCUM_WINDOW_MS = 350;
 
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(3))));
@@ -322,6 +325,7 @@ export function PdfViewer({
   externalError = null,
   onDismissExternalError,
 }: PdfViewerProps) {
+  const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pageElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -333,6 +337,11 @@ export function PdfViewer({
   const [loadState, setLoadState] = useState<ViewerLoadState>({ status: 'loading' });
   const [activeFeature, setActiveFeature] = useState<WorkspaceFeatureMode>(initialMode);
   const [isToolPillCollapsed, setIsToolPillCollapsed] = useState(false);
+  const [areFloatingBarsVisible, setAreFloatingBarsVisible] = useState(true);
+  const [searchFocusToken, setSearchFocusToken] = useState(0);
+  const floatingHideTimerRef = useRef<number | null>(null);
+  const lastPointerPosRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const pointerMoveAccumRef = useRef(0);
   const [deletedPageNotice, setDeletedPageNotice] = useState<string | null>(null);
   const [pageDimensions, setPageDimensions] = useState<Record<number, PdfPageDimensions>>({});
   const [editorHistory, setEditorHistory] = useState<EditorHistory>({
@@ -919,6 +928,7 @@ export function PdfViewer({
   const handleSelectFeature = useCallback((mode: WorkspaceFeatureMode) => {
     setActiveFeature(mode);
     setIsToolPillCollapsed(false);
+    setAreFloatingBarsVisible(true);
     if (mode === 'edit') {
       setIsOrganizeMode(false);
       setIsAnnotationPanelOpen(true);
@@ -1432,9 +1442,97 @@ export function PdfViewer({
 
   const focusInlineSearch = useCallback(() => {
     setIsPaletteOpen(false);
+    setSearchFocusToken((token) => token + 1);
     searchInputRef.current?.focus();
     searchInputRef.current?.select();
   }, []);
+
+  const clearFloatingHideTimer = useCallback(() => {
+    if (floatingHideTimerRef.current !== null) {
+      window.clearTimeout(floatingHideTimerRef.current);
+      floatingHideTimerRef.current = null;
+    }
+  }, []);
+
+  const isAnyFloatingBarActive = useCallback((): boolean => {
+    const stage = canvasStageRef.current;
+    if (!stage) return false;
+    if (stage.querySelector('[data-floating-bar-surface]:hover')) {
+      return true;
+    }
+    const activeEl = document.activeElement;
+    if (
+      activeEl instanceof HTMLElement &&
+      (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
+      activeEl.closest('[data-floating-bar-surface]') &&
+      stage.contains(activeEl)
+    ) {
+      return true;
+    }
+    return false;
+  }, []);
+
+  const scheduleFloatingBarsHide = useCallback(() => {
+    clearFloatingHideTimer();
+    const startTimer = () => {
+      floatingHideTimerRef.current = window.setTimeout(() => {
+        floatingHideTimerRef.current = null;
+        if (isAnyFloatingBarActive()) {
+          startTimer();
+          return;
+        }
+        setAreFloatingBarsVisible(false);
+      }, FLOATING_BARS_IDLE_HIDE_MS);
+    };
+    startTimer();
+  }, [clearFloatingHideTimer, isAnyFloatingBarActive]);
+
+  const revealFloatingBars = useCallback(() => {
+    setAreFloatingBarsVisible(true);
+    scheduleFloatingBarsHide();
+  }, [scheduleFloatingBarsHide]);
+
+  const handleFloatingBarInteractionStart = useCallback(() => {
+    setAreFloatingBarsVisible(true);
+    scheduleFloatingBarsHide();
+  }, [scheduleFloatingBarsHide]);
+
+  const handleFloatingBarInteractionEnd = useCallback(() => {
+    scheduleFloatingBarsHide();
+  }, [scheduleFloatingBarsHide]);
+
+  const handleCanvasPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const now = performance.now();
+      const prev = lastPointerPosRef.current;
+      const next = { x: event.clientX, y: event.clientY, time: now };
+      lastPointerPosRef.current = next;
+      if (!prev) return;
+
+      if (now - prev.time > POINTER_ACCUM_WINDOW_MS) {
+        pointerMoveAccumRef.current = 0;
+      }
+
+      const distance = Math.hypot(next.x - prev.x, next.y - prev.y);
+      if (distance <= 0) return;
+
+      pointerMoveAccumRef.current += distance;
+      if (pointerMoveAccumRef.current >= POINTER_REVEAL_THRESHOLD_PX) {
+        pointerMoveAccumRef.current = 0;
+        revealFloatingBars();
+      }
+    },
+    [revealFloatingBars],
+  );
+
+  // Auto-hide floating toolbars after initial mount / mode switch and clean up timer on unmount.
+  useEffect(() => {
+    if (loadState.status !== 'ready') return;
+    scheduleFloatingBarsHide();
+    return () => {
+      clearFloatingHideTimer();
+    };
+  }, [loadState.status, activeFeature, isOrganizeMode, scheduleFloatingBarsHide, clearFloatingHideTimer]);
 
   const jumpToMatch = useCallback(
     (index: number) => {
@@ -1962,6 +2060,7 @@ export function PdfViewer({
         isDirty={isDirty}
         isSaving={isSaving}
         searchInputRef={searchInputRef}
+        searchFocusToken={searchFocusToken}
         searchQuery={searchQuery}
         isSearching={isSearching}
         totalMatches={searchMatches.length}
@@ -2078,7 +2177,7 @@ export function PdfViewer({
               aria-controls="pdf-thumbnail-sidebar"
               aria-label={isSidebarOpen ? 'Ciutkan panel halaman' : 'Tampilkan panel halaman'}
               title={isSidebarOpen ? 'Ciutkan panel halaman ([)' : 'Tampilkan panel halaman ([)'}
-              className={`absolute top-1/2 z-20 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface-elevated text-text-secondary shadow-floating transition-all duration-150 hover:text-text active:bg-base ${
+              className={`absolute top-1/2 z-20 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface-elevated text-text-secondary shadow-floating transition-colors duration-150 hover:text-text active:bg-base ${
                 isSidebarOpen ? 'left-3 md:left-[192px]' : 'left-3'
               }`}
             >
@@ -2092,7 +2191,12 @@ export function PdfViewer({
         )}
 
         {/* Center Canvas Container */}
-        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-base">
+        <div
+          ref={canvasStageRef}
+          onPointerMove={handleCanvasPointerMove}
+          onWheel={revealFloatingBars}
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-base"
+        >
           {/* Row 3: Floating active tool pill centered over top of canvas */}
           {canUseDocumentTools && (
             <FloatingToolPill
@@ -2103,7 +2207,13 @@ export function PdfViewer({
               canRedo={canRedo}
               isSaving={isSaving}
               isCollapsed={isToolPillCollapsed}
-              onToggleCollapse={() => setIsToolPillCollapsed((v) => !v)}
+              isVisible={areFloatingBarsVisible}
+              onInteractionStart={handleFloatingBarInteractionStart}
+              onInteractionEnd={handleFloatingBarInteractionEnd}
+              onToggleCollapse={() => {
+                setIsToolPillCollapsed((v) => !v);
+                revealFloatingBars();
+              }}
               onSelectTool={handleSelectTool}
               onToggleOrganize={() => setIsOrganizeMode((v) => !v)}
               onOpenProtectPdf={() => setIsProtectModalOpen(true)}
@@ -2115,24 +2225,9 @@ export function PdfViewer({
             />
           )}
 
-          {/* Reopen button for Right Settings Panel when closed */}
-          {canUseDocumentTools && !isOrganizeMode && !isAnnotationPanelOpen && (
-            <button
-              type="button"
-              onClick={() => setIsAnnotationPanelOpen(true)}
-              aria-expanded={false}
-              aria-controls="pdf-settings-panel"
-              aria-label="Buka panel pengaturan"
-              title="Buka panel pengaturan"
-              className="absolute top-3 right-3 z-20 inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-2.5 text-[13px] font-medium text-text-secondary shadow-floating transition-colors duration-150 hover:text-text"
-            >
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Pengaturan</span>
-            </button>
-          )}
-
           <main
             ref={scrollContainerRef}
+            onScroll={revealFloatingBars}
             aria-label="Tampilan halaman PDF"
             className="relative flex-1 overflow-auto bg-base"
           >
@@ -2200,8 +2295,8 @@ export function PdfViewer({
             {loadState.status === 'ready' && organizedPages.length > 0 && !isOrganizeMode && (
               <div
                 className={`flex min-w-max flex-col items-center gap-6 pt-16 pb-24 ${
-                  isSidebarOpen ? 'px-6' : 'pl-10 pr-6'
-                }`}
+                  isSidebarOpen ? 'pl-6' : 'pl-10'
+                } ${isAnnotationPanelOpen ? 'pr-6' : 'pr-10'}`}
               >
                 {organizedPages.map((spec, index) => (
                   <PdfPageCanvas
@@ -2249,6 +2344,9 @@ export function PdfViewer({
               zoomMode={zoomMode}
               canZoomOut={scale > MIN_ZOOM + 0.001}
               canZoomIn={scale < MAX_ZOOM - 0.001}
+              isVisible={areFloatingBarsVisible}
+              onInteractionStart={handleFloatingBarInteractionStart}
+              onInteractionEnd={handleFloatingBarInteractionEnd}
               onPrevPage={handlePrevPage}
               onNextPage={handleNextPage}
               onJumpToPage={scrollToPage}
@@ -2260,9 +2358,32 @@ export function PdfViewer({
           )}
         </div>
 
-        {/* Right contextual Settings Panel */}
+        {/* Right contextual Settings Panel + floating center arrow toggle */}
         {canUseDocumentTools && !isOrganizeMode && (
-          <AnnotationPanel
+          <>
+            <button
+              type="button"
+              onClick={() => setIsAnnotationPanelOpen((open) => !open)}
+              aria-expanded={isAnnotationPanelOpen}
+              aria-controls="pdf-settings-panel"
+              aria-label={
+                isAnnotationPanelOpen ? 'Ciutkan panel pengaturan' : 'Tampilkan panel pengaturan'
+              }
+              title={
+                isAnnotationPanelOpen ? 'Ciutkan panel pengaturan' : 'Tampilkan panel pengaturan'
+              }
+              className={`absolute top-1/2 z-20 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-surface-elevated text-text-secondary shadow-floating transition-colors duration-150 hover:text-text active:bg-base ${
+                isAnnotationPanelOpen ? 'right-3 md:right-[272px]' : 'right-3'
+              }`}
+            >
+              {isAnnotationPanelOpen ? (
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
+            <AnnotationPanel
             isOpen={isAnnotationPanelOpen}
             activeFeature={activeFeature}
             documentInfo={{
@@ -2310,6 +2431,7 @@ export function PdfViewer({
             onUpdateWatermark={handleUpdateWatermark}
             onRemoveWatermark={handleRemoveWatermark}
           />
+          </>
         )}
       </div>
 

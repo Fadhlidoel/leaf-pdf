@@ -229,7 +229,7 @@ export function AnnotationPanel({
             onClick={onClose}
             aria-label="Tutup panel pengaturan"
             title="Tutup panel pengaturan"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors duration-150 hover:bg-surface-elevated hover:text-text md:hidden"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

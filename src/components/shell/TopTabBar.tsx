@@ -1,15 +1,16 @@
 import {
   ArrowLeftRight,
+  Copy,
   FileText,
   Home,
   Layers,
   Loader2,
-  Maximize2,
   Minimize2,
   Minus,
   Plus,
   ScanLine,
   ScanText,
+  Square,
   X,
 } from 'lucide-react';
 import { formatShortcut, isDesktopRuntime } from '../../utils/platform.ts';
@@ -26,6 +27,7 @@ interface TopTabBarProps {
   onWindowMinimize?: () => void;
   onWindowMaximize?: () => void;
   onWindowClose?: () => void;
+  isWindowMaximized?: boolean;
 }
 
 const TAB_ICONS: Record<ShellTabKind, typeof FileText> = {
@@ -48,6 +50,7 @@ export function TopTabBar({
   onWindowMinimize,
   onWindowMaximize,
   onWindowClose,
+  isWindowMaximized = false,
 }: TopTabBarProps) {
   const isHomeActive = activeTabId === 'home';
   const showWindowControls = isDesktopRuntime();
@@ -65,9 +68,10 @@ export function TopTabBar({
           type="button"
           role="tab"
           aria-selected={isHomeActive}
+          aria-label="Beranda"
           onClick={onSelectHome}
           title="Beranda"
-          className={`relative inline-flex shrink-0 items-center gap-2 border-r border-border px-3.5 text-[13px] font-medium transition-colors duration-150 ${
+          className={`relative inline-flex shrink-0 items-center gap-2 border-r border-border px-2.5 text-[13px] font-medium transition-colors duration-150 lg:px-3.5 ${
             isHomeActive
               ? 'bg-base text-text'
               : 'bg-surface text-text-secondary hover:bg-hover hover:text-text'
@@ -77,7 +81,7 @@ export function TopTabBar({
             className={`h-3.5 w-3.5 shrink-0 ${isHomeActive ? 'text-accent' : 'text-text-secondary'}`}
             aria-hidden="true"
           />
-          <span>Beranda</span>
+          <span className="hidden lg:inline">Beranda</span>
           {isHomeActive && (
             <span
               aria-hidden="true"
@@ -197,6 +201,7 @@ export function TopTabBar({
             type="button"
             onClick={onWindowMinimize}
             aria-label="Perkecil jendela"
+            title="Perkecil jendela"
             className="inline-flex h-full w-11 items-center justify-center text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text"
           >
             <Minus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -204,15 +209,21 @@ export function TopTabBar({
           <button
             type="button"
             onClick={onWindowMaximize}
-            aria-label="Perbesar jendela"
+            aria-label={isWindowMaximized ? 'Kembalikan ukuran jendela' : 'Perbesar jendela'}
+            title={isWindowMaximized ? 'Kembalikan ukuran jendela' : 'Perbesar jendela'}
             className="inline-flex h-full w-11 items-center justify-center text-text-secondary transition-colors duration-150 hover:bg-hover hover:text-text"
           >
-            <Maximize2 className="h-3 w-3" aria-hidden="true" />
+            {isWindowMaximized ? (
+              <Copy className="h-3 w-3 -scale-x-100" aria-hidden="true" />
+            ) : (
+              <Square className="h-3 w-3" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
             onClick={onWindowClose}
             aria-label="Tutup jendela"
+            title="Tutup jendela"
             className="inline-flex h-full w-11 items-center justify-center text-text-secondary transition-colors duration-150 hover:bg-error hover:text-base"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
