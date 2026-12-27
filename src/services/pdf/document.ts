@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
+import type { PdfDocumentInfo } from './types.ts';
 import { pdfjsLib } from './worker.ts';
 
 export interface PdfPageDimensions {
@@ -19,13 +20,85 @@ export interface PdfDocumentSession {
 
 export type { PDFDocumentProxy, PDFPageProxy, RenderTask };
 
+interface PreopenedSessionEntry {
+  session: PdfDocumentSession;
+  cleanupTimer: ReturnType<typeof setTimeout>;
+}
+
+const preopenedSessions = new WeakMap<Uint8Array, PreopenedSessionEntry>();
+
+/**
+ * Inspects a PDF once and caches the live pdf.js session for immediate handoff
+ * to PdfViewer, eliminating duplicate parsing and buffer cloning on document open.
+ */
+export async function inspectPdfForViewer(
+  data: Uint8Array,
+  password?: string,
+): Promise<PdfDocumentInfo> {
+  const bytes = data.slice();
+  const loadingTask = pdfjsLib.getDocument({
+    data: bytes,
+    password,
+    useSystemFonts: true,
+  });
+
+  try {
+    const doc = await loadingTask.promise;
+    const metadata = await doc.getMetadata().catch(() => null);
+    const info = metadata?.info as Record<string, unknown> | undefined;
+    const title = typeof info?.Title === 'string' ? info.Title : undefined;
+
+    const session: PdfDocumentSession = {
+      doc,
+      destroy: async () => {
+        try {
+          await doc.cleanup();
+        } catch {
+          // Ignore cleanup errors if already destroyed.
+        }
+        await loadingTask.destroy();
+      },
+    };
+
+    const existing = preopenedSessions.get(data);
+    if (existing) {
+      clearTimeout(existing.cleanupTimer);
+      void existing.session.destroy();
+    }
+
+    const cleanupTimer = setTimeout(() => {
+      const entry = preopenedSessions.get(data);
+      if (entry && entry.session === session) {
+        preopenedSessions.delete(data);
+        void session.destroy();
+      }
+    }, 15000);
+
+    preopenedSessions.set(data, { session, cleanupTimer });
+    return { numPages: doc.numPages, title };
+  } catch (error) {
+    await loadingTask.destroy().catch(() => {});
+    throw error;
+  }
+}
+
 /**
  * Opens a PDF document using the local pdf.js worker.
- * Returns a session handle whose destroy() terminates the underlying loading task and worker resources.
+ * Reuses a pre-opened session from inspectPdfForViewer when available.
+ * Returns a session handle whose destroy() cleans up caches and terminates worker resources.
  */
 export async function openPdfDocument(
   data: ArrayBuffer | Uint8Array,
 ): Promise<PdfDocumentSession> {
+  if (data instanceof Uint8Array) {
+    const preopened = preopenedSessions.get(data);
+    if (preopened) {
+      clearTimeout(preopened.cleanupTimer);
+      preopenedSessions.delete(data);
+      return preopened.session;
+    }
+  }
+
   const bytes = data instanceof Uint8Array ? data.slice() : new Uint8Array(data.slice(0));
   const loadingTask = pdfjsLib.getDocument({
     data: bytes,
@@ -35,7 +108,14 @@ export async function openPdfDocument(
   const doc = await loadingTask.promise;
   return {
     doc,
-    destroy: () => loadingTask.destroy(),
+    destroy: async () => {
+      try {
+        await doc.cleanup();
+      } catch {
+        // Ignore cleanup errors if already destroyed.
+      }
+      await loadingTask.destroy();
+    },
   };
 }
 

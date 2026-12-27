@@ -33,6 +33,7 @@ export { createSamplePdf } from './sample.ts';
 export {
   getPdfDocumentPageMetrics,
   getPdfPageDimensions,
+  inspectPdfForViewer,
   isRenderCancelledError,
   openPdfDocument,
 } from './document.ts';

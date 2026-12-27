@@ -330,3 +330,12 @@ export async function closeDesktopWindow(): Promise<void> {
   if (!isTauri()) return;
   await getCurrentWindow().close();
 }
+
+export async function getStartupFilePaths(): Promise<string[]> {
+  if (!isTauri()) return [];
+  try {
+    return await invoke<string[]>('get_startup_file_paths');
+  } catch {
+    return [];
+  }
+}

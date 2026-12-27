@@ -51,7 +51,7 @@ interface PdfPageCanvasProps {
 
 type PageRenderState = 'idle' | 'rendering' | 'rendered' | 'error';
 
-const MAX_DPR = 2.5;
+const MAX_DPR = 1.75;
 
 function releaseCanvasMemory(canvas: HTMLCanvasElement | null) {
   if (!canvas) return;

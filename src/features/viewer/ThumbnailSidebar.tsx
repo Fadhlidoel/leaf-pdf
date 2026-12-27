@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, RotateCw, Trash2, X } from 'lucide-react';
 import {
   isRenderCancelledError,
@@ -52,7 +52,9 @@ interface ThumbnailItemProps {
 
 const THUMB_WIDTH = 128;
 const THUMB_MAX_DPR = 1.5;
-const THUMB_BUFFER_PX = 260;
+const THUMB_ITEM_CHROME_PX = 52;
+const THUMB_GAP_PX = 8;
+const THUMB_OVERSCAN = 4;
 
 function releaseCanvas(canvas: HTMLCanvasElement | null) {
   if (!canvas) return;
@@ -316,7 +318,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
   );
 });
 
-export function ThumbnailSidebar({
+export const ThumbnailSidebar = memo(function ThumbnailSidebar({
   pdfDoc,
   pages,
   currentPage,
@@ -331,74 +333,82 @@ export function ThumbnailSidebar({
   onReorderPages,
 }: ThumbnailSidebarProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
-  const itemElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
-  const observerRef = useRef<IntersectionObserver | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
 
-  const [visibleThumbs, setVisibleThumbs] = useState<Set<string>>(
-    () => new Set(pages.slice(0, 6).map((p) => p.id)),
-  );
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(640);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
-  // Setup lazy IntersectionObserver scoped to the sidebar scroll container while open.
+  const layout = useMemo(() => {
+    const tops: number[] = new Array(pages.length);
+    const heights: number[] = new Array(pages.length);
+    let y = 0;
+    for (let i = 0; i < pages.length; i += 1) {
+      const spec = pages[i];
+      const dims = pageDimensions[spec.sourcePageNumber] ?? defaultPageSize;
+      const isQuarter = spec.rotationDelta === 90 || spec.rotationDelta === 270;
+      const effW = isQuarter ? dims.height : dims.width;
+      const effH = isQuarter ? dims.width : dims.height;
+      const aspectRatio = effW > 0 ? effH / effW : 1.414;
+      const thumbH = Math.max(48, Math.round(THUMB_WIDTH * aspectRatio));
+      const itemH = thumbH + THUMB_ITEM_CHROME_PX;
+      tops[i] = y;
+      heights[i] = itemH;
+      y += itemH + THUMB_GAP_PX;
+    }
+    return { tops, heights, totalHeight: Math.max(0, y - THUMB_GAP_PX) };
+  }, [defaultPageSize, pageDimensions, pages]);
+
+  // Measure sidebar scroll container height while open.
   useEffect(() => {
     if (!isOpen) return;
     const root = listRef.current;
     if (!root) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        setVisibleThumbs((prev) => {
-          let changed = false;
-          const next = new Set(prev);
-
-          for (const entry of entries) {
-            const id = (entry.target as HTMLElement).dataset.thumbId;
-            if (!id) continue;
-
-            if (entry.isIntersecting) {
-              if (!next.has(id)) {
-                next.add(id);
-                changed = true;
-              }
-            } else if (next.has(id)) {
-              next.delete(id);
-              changed = true;
-            }
-          }
-
-          return changed ? next : prev;
-        });
-      },
-      {
-        root,
-        rootMargin: `${THUMB_BUFFER_PX}px 0px ${THUMB_BUFFER_PX}px 0px`,
-        threshold: 0,
-      },
-    );
-
-    observerRef.current = observer;
-
-    for (const el of itemElementsRef.current.values()) {
-      observer.observe(el);
-    }
-
-    return () => {
-      observer.disconnect();
-      observerRef.current = null;
+    const update = () => {
+      const h = root.clientHeight || 640;
+      setViewportHeight((prev) => (prev === h ? prev : h));
     };
-  }, [isOpen, pages.length]);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(root);
+    return () => {
+      ro.disconnect();
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  const handleScroll = useCallback(() => {
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const root = listRef.current;
+      if (!root) return;
+      const nextTop = root.scrollTop;
+      setScrollTop((prev) => (Math.abs(prev - nextTop) < 4 ? prev : nextTop));
+    });
+  }, []);
 
   // Keep active thumbnail visible in the sidebar when currentPage changes.
   useEffect(() => {
     if (!isOpen) return;
-    const activeSpec = pages[currentPage - 1];
-    if (!activeSpec) return;
-    const el = itemElementsRef.current.get(activeSpec.id);
-    if (el) {
-      el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const root = listRef.current;
+    if (!root) return;
+    const idx = currentPage - 1;
+    if (idx < 0 || idx >= layout.tops.length) return;
+    const itemTop = layout.tops[idx];
+    const itemBottom = itemTop + layout.heights[idx];
+    const viewTop = root.scrollTop;
+    const viewBottom = viewTop + root.clientHeight;
+    if (itemTop < viewTop) {
+      root.scrollTo({ top: Math.max(0, itemTop - 12), behavior: 'auto' });
+    } else if (itemBottom > viewBottom) {
+      root.scrollTo({ top: Math.max(0, itemBottom - root.clientHeight + 12), behavior: 'auto' });
     }
-  }, [currentPage, isOpen, pages]);
+  }, [currentPage, isOpen, layout]);
 
   // Close mobile drawer on Escape.
   useEffect(() => {
@@ -412,17 +422,7 @@ export function ThumbnailSidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onCloseMobile]);
 
-  const registerElement = useCallback((pageId: string, el: HTMLDivElement | null) => {
-    const existing = itemElementsRef.current.get(pageId);
-    if (existing && existing !== el) {
-      observerRef.current?.unobserve(existing);
-      itemElementsRef.current.delete(pageId);
-    }
-    if (el) {
-      itemElementsRef.current.set(pageId, el);
-      observerRef.current?.observe(el);
-    }
-  }, []);
+  const noopRegisterElement = useCallback(() => {}, []);
 
   const handleSelect = useCallback(
     (displayPageNumber: number) => {
@@ -458,11 +458,42 @@ export function ThumbnailSidebar({
     setDragOverId(null);
   }, []);
 
+  const visibleRange = useMemo(() => {
+    const count = pages.length;
+    if (count === 0) return { start: 0, end: -1 };
+    const { tops, heights } = layout;
+
+    // Binary search first item whose bottom >= scrollTop
+    let lo = 0;
+    let hi = count - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tops[mid] + heights[mid] < scrollTop) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const start = Math.max(0, lo - THUMB_OVERSCAN);
+
+    const viewBottom = scrollTop + viewportHeight;
+    let endIdx = lo;
+    while (endIdx < count - 1 && tops[endIdx] <= viewBottom) {
+      endIdx += 1;
+    }
+    const end = Math.min(count - 1, endIdx + THUMB_OVERSCAN);
+    return { start, end };
+  }, [layout, pages.length, scrollTop, viewportHeight]);
+
   if (!isOpen) {
     return null;
   }
 
   const canDelete = pages.length > 1;
+  const visibleItems: Array<{ spec: OrganizedPageSpec; index: number }> = [];
+  for (let i = visibleRange.start; i <= visibleRange.end; i += 1) {
+    visibleItems.push({ spec: pages[i], index: i });
+  }
 
   return (
     <>
@@ -494,37 +525,49 @@ export function ThumbnailSidebar({
 
         <div
           ref={listRef}
-          className="flex-1 space-y-2 overflow-y-auto px-3 py-3"
+          onScroll={handleScroll}
+          className="flex-1 overflow-y-auto px-3 py-3"
         >
-          {pages.map((spec, index) => (
-            <ThumbnailItem
-              key={spec.id}
-              pdfDoc={pdfDoc}
-              pageId={spec.id}
-              displayPageNumber={index + 1}
-              sourcePageNumber={spec.sourcePageNumber}
-              rotationDelta={spec.rotationDelta}
-              dimensions={pageDimensions[spec.sourcePageNumber] ?? defaultPageSize}
-              isActive={index + 1 === currentPage}
-              isInRenderWindow={visibleThumbs.has(spec.id)}
-              canDelete={canDelete}
-              canMoveUp={index > 0}
-              canMoveDown={index < pages.length - 1}
-              isDragging={draggingId === spec.id}
-              isDragOver={dragOverId === spec.id && draggingId !== spec.id}
-              onSelect={handleSelect}
-              onRotate={onRotatePage}
-              onDelete={onDeletePage}
-              onMove={onMovePage}
-              onDragStart={handleDragStart}
-              onDragOver={handleDragOver}
-              onDrop={handleDrop}
-              onDragEnd={handleDragEnd}
-              registerElement={registerElement}
-            />
-          ))}
+          <div style={{ height: `${layout.totalHeight}px`, position: 'relative' }}>
+            {visibleItems.map(({ spec, index }) => (
+              <div
+                key={spec.id}
+                style={{
+                  position: 'absolute',
+                  top: `${layout.tops[index]}px`,
+                  left: 0,
+                  right: 0,
+                }}
+              >
+                <ThumbnailItem
+                  pdfDoc={pdfDoc}
+                  pageId={spec.id}
+                  displayPageNumber={index + 1}
+                  sourcePageNumber={spec.sourcePageNumber}
+                  rotationDelta={spec.rotationDelta}
+                  dimensions={pageDimensions[spec.sourcePageNumber] ?? defaultPageSize}
+                  isActive={index + 1 === currentPage}
+                  isInRenderWindow={true}
+                  canDelete={canDelete}
+                  canMoveUp={index > 0}
+                  canMoveDown={index < pages.length - 1}
+                  isDragging={draggingId === spec.id}
+                  isDragOver={dragOverId === spec.id && draggingId !== spec.id}
+                  onSelect={handleSelect}
+                  onRotate={onRotatePage}
+                  onDelete={onDeletePage}
+                  onMove={onMovePage}
+                  onDragStart={handleDragStart}
+                  onDragOver={handleDragOver}
+                  onDrop={handleDrop}
+                  onDragEnd={handleDragEnd}
+                  registerElement={noopRegisterElement}
+                />
+              </div>
+            ))}
+          </div>
         </div>
       </aside>
     </>
   );
-}
+});

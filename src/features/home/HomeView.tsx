@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   ArrowLeftRight,
   FileOutput,
@@ -32,7 +32,7 @@ import {
   resolveBrowserFileLocation,
   type OpenedFile,
 } from '../../services/file';
-import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from '../../services/pdf';
+import { inspectPdfForViewer, isPdfPasswordError, validatePdfFile } from '../../services/pdf';
 import {
   clearRecentFiles,
   listRecentFiles,
@@ -120,7 +120,7 @@ function getTimeGreeting(): string {
   return 'Selamat malam';
 }
 
-export function HomeView({
+export const HomeView = memo(function HomeView({
   settings,
   openTabsCount = 0,
   onUpdateSettings,
@@ -212,7 +212,7 @@ export function HomeView({
       }
 
       try {
-        const info = await inspectPdfBytes(file.data);
+        const info = await inspectPdfForViewer(file.data);
         setOpenState({ status: 'idle' });
         onOpenDocument(
           {
@@ -287,7 +287,7 @@ export function HomeView({
           return;
         }
 
-        const info = await inspectPdfBytes(data);
+        const info = await inspectPdfForViewer(data);
         onOpenDocument(
           {
             name: entry.name,
@@ -944,4 +944,4 @@ export function HomeView({
       )}
     </div>
   );
-}
+});

@@ -14,12 +14,13 @@ import {
 } from './components';
 import {
   closeDesktopWindow,
+  getStartupFilePaths,
   minimizeDesktopWindow,
   subscribeDesktopWindowMaximized,
   toggleMaximizeDesktopWindow,
 } from './services/desktopBridge/tauriBootstrap.ts';
 import { fileService, type OpenedFile } from './services/file';
-import { inspectPdfBytes, isPdfPasswordError, validatePdfFile } from './services/pdf';
+import { inspectPdfForViewer, isPdfPasswordError, validatePdfFile } from './services/pdf';
 import { recordRecentFile } from './services/recentFiles';
 import { loadAppSettings, saveAppSettings, type AppSettings } from './services/settings';
 import { HomeView, type OpenedPdfDocument, type ViewerLaunchMode } from './features/home';
@@ -131,6 +132,7 @@ function LeafPdfShell() {
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
 
   const viewerHandlesRef = useRef<Map<string, PdfViewerHandle>>(new Map());
+  const startupFilesLoadedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -278,19 +280,8 @@ function LeafPdfShell() {
     [],
   );
 
-  const handleOpenNewTab = useCallback(async () => {
-    if (isOpeningTab) return;
-    setViewerError(null);
-    setIsOpeningTab(true);
-
-    try {
-      const files = await fileService.openFiles({
-        multiple: false,
-        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
-      });
-      const file = files[0];
-      if (!file) return;
-
+  const openOpenedFileInTab = useCallback(
+    async (file: OpenedFile) => {
       const validation = validatePdfFile(file);
       if (!validation.ok) {
         showToast({
@@ -302,7 +293,7 @@ function LeafPdfShell() {
       }
 
       try {
-        const info = await inspectPdfBytes(file.data);
+        const info = await inspectPdfForViewer(file.data);
         openDocumentInTab(
           {
             name: file.name,
@@ -327,6 +318,24 @@ function LeafPdfShell() {
           description: 'Dokumen mungkin rusak atau bukan PDF yang valid.',
         });
       }
+    },
+    [openDocumentInTab, showToast],
+  );
+
+  const handleOpenNewTab = useCallback(async () => {
+    if (isOpeningTab) return;
+    setViewerError(null);
+    setIsOpeningTab(true);
+
+    try {
+      const files = await fileService.openFiles({
+        multiple: false,
+        filters: [{ name: 'Dokumen PDF', extensions: ['pdf'] }],
+      });
+      const file = files[0];
+      if (!file) return;
+
+      await openOpenedFileInTab(file);
     } catch {
       showToast({
         variant: 'error',
@@ -336,7 +345,32 @@ function LeafPdfShell() {
     } finally {
       setIsOpeningTab(false);
     }
-  }, [isOpeningTab, openDocumentInTab, showToast]);
+  }, [isOpeningTab, openOpenedFileInTab, showToast]);
+
+  useEffect(() => {
+    if (startupFilesLoadedRef.current) return;
+    startupFilesLoadedRef.current = true;
+
+    let cancelled = false;
+    void getStartupFilePaths().then(async (paths) => {
+      if (cancelled || paths.length === 0 || !fileService.readFileByPath) return;
+      for (const filePath of paths) {
+        if (cancelled) break;
+        try {
+          const opened = await fileService.readFileByPath(filePath);
+          if (!cancelled) {
+            await openOpenedFileInTab(opened);
+          }
+        } catch {
+          // Ignore unreadable CLI startup arguments so the workspace still opens cleanly.
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [openOpenedFileInTab]);
 
   const forceCloseTab = useCallback((tabId: string) => {
     viewerHandlesRef.current.delete(tabId);
@@ -388,28 +422,29 @@ function LeafPdfShell() {
   );
 
   const handleTabDirtyChange = useCallback((tabId: string, isDirty: boolean) => {
-    setTabs((prev) =>
-      prev.map((tab) =>
-        tab.id === tabId && tab.kind === 'document' && tab.isDirty !== isDirty
-          ? { ...tab, isDirty }
-          : tab,
-      ),
-    );
+    setTabs((prev) => {
+      const target = prev.find((tab) => tab.id === tabId && tab.kind === 'document');
+      if (!target || target.kind !== 'document' || target.isDirty === isDirty) {
+        return prev;
+      }
+      return prev.map((tab) =>
+        tab.id === tabId && tab.kind === 'document' ? { ...tab, isDirty } : tab,
+      );
+    });
   }, []);
 
   const handleTabProgressChange = useCallback((tabId: string, progress: TabProgress) => {
-    setTabs((prev) =>
-      prev.map((tab) => {
-        if (tab.id !== tabId) return tab;
-        if (
-          tab.progress?.isProcessing === progress.isProcessing &&
-          tab.progress?.label === progress.label
-        ) {
-          return tab;
-        }
-        return { ...tab, progress };
-      }),
-    );
+    setTabs((prev) => {
+      const target = prev.find((tab) => tab.id === tabId);
+      if (
+        !target ||
+        (target.progress?.isProcessing === progress.isProcessing &&
+          target.progress?.label === progress.label)
+      ) {
+        return prev;
+      }
+      return prev.map((tab) => (tab.id === tabId ? { ...tab, progress } : tab));
+    });
   }, []);
 
   const handleMergeSplitModeChange = useCallback((tabId: string, mode: 'merge' | 'split') => {
@@ -448,6 +483,43 @@ function LeafPdfShell() {
 
   const resolvedActiveTabId =
     activeTabId === 'home' || tabs.some((t) => t.id === activeTabId) ? activeTabId : 'home';
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'w') {
+        if (resolvedActiveTabId !== 'home') {
+          event.preventDefault();
+          handleRequestCloseTab(resolvedActiveTabId);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleRequestCloseTab, resolvedActiveTabId]);
+
+  const handleOpenCompress = useCallback(() => openToolTab('compress'), [openToolTab]);
+  const handleOpenScan = useCallback(() => openToolTab('scan'), [openToolTab]);
+  const handleOpenMerge = useCallback(
+    () => openToolTab('merge-split', { mergeSplitMode: 'merge' }),
+    [openToolTab],
+  );
+  const handleOpenSplit = useCallback(
+    () => openToolTab('merge-split', { mergeSplitMode: 'split' }),
+    [openToolTab],
+  );
+  const handleOpenConvert = useCallback(
+    (direction: ConvertDirection = 'pdf-to-image') => openToolTab('convert', { direction }),
+    [openToolTab],
+  );
+  const handleOpenOcr = useCallback(() => openToolTab('ocr'), [openToolTab]);
+  const handleReturnToWorkspace = useCallback(() => {
+    setTabs((curr) => {
+      if (curr.length > 0) {
+        setActiveTabId(curr[curr.length - 1].id);
+      }
+      return curr;
+    });
+  }, []);
 
   const pendingCloseTab = pendingCloseTabId
     ? (tabs.find((t) => t.id === pendingCloseTabId) ?? null)
@@ -488,19 +560,15 @@ function LeafPdfShell() {
           <HomeView
             settings={settings}
             openTabsCount={tabs.length}
-            onReturnToWorkspace={
-              tabs.length > 0 ? () => setActiveTabId(tabs[tabs.length - 1].id) : undefined
-            }
+            onReturnToWorkspace={tabs.length > 0 ? handleReturnToWorkspace : undefined}
             onUpdateSettings={handleUpdateSettings}
             onOpenDocument={openDocumentInTab}
-            onOpenCompress={() => openToolTab('compress')}
-            onOpenScan={() => openToolTab('scan')}
-            onOpenMerge={() => openToolTab('merge-split', { mergeSplitMode: 'merge' })}
-            onOpenSplit={() => openToolTab('merge-split', { mergeSplitMode: 'split' })}
-            onOpenConvert={(direction = 'pdf-to-image') =>
-              openToolTab('convert', { direction })
-            }
-            onOpenOcr={() => openToolTab('ocr')}
+            onOpenCompress={handleOpenCompress}
+            onOpenScan={handleOpenScan}
+            onOpenMerge={handleOpenMerge}
+            onOpenSplit={handleOpenSplit}
+            onOpenConvert={handleOpenConvert}
+            onOpenOcr={handleOpenOcr}
           />
         </div>
 

@@ -25,6 +25,9 @@ dist-ssr
 samples/
 reference/
 
+# Local benchmark run outputs
+benchmarks/results/
+
 # Synced offline OCR runtime & language packs (regenerate via pnpm ocr:sync-assets)
 public/ocr/
 

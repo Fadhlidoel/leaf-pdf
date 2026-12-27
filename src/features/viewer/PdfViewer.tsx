@@ -260,10 +260,14 @@ function buildEditChangeSummary(
 }
 
 const FALLBACK_PAGE_SIZE: PdfPageDimensions = { width: 595, height: 842 }; // A4 portrait
+const EMPTY_ANNOTATIONS: PdfAnnotation[] = [];
 const MAX_FIT_WIDTH = 1040;
 const HORIZONTAL_PADDING = 48;
 const VERTICAL_FIT_PADDING = 112;
-const RENDER_BUFFER_PX = 600;
+const RENDER_BUFFER_PX = 420;
+const PAGE_GAP_PX = 24;
+const VIEWER_TOP_PADDING_PX = 64;
+const VIEWER_BOTTOM_PADDING_PX = 96;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.25;
@@ -328,11 +332,12 @@ export function PdfViewer({
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const pageElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
-  const renderObserverRef = useRef<IntersectionObserver | null>(null);
-  const activeObserverRef = useRef<IntersectionObserver | null>(null);
-  const visibilityRatioRef = useRef<Map<string, number>>(new Map());
+  const scrollRafRef = useRef<number | null>(null);
   const pageTextCacheRef = useRef<PdfPageTextCache>(new Map());
+  const dirtyChangeCallbackRef = useRef(onDirtyChange);
+  useEffect(() => {
+    dirtyChangeCallbackRef.current = onDirtyChange;
+  }, [onDirtyChange]);
 
   const [loadState, setLoadState] = useState<ViewerLoadState>({ status: 'loading' });
   const [activeFeature, setActiveFeature] = useState<WorkspaceFeatureMode>(initialMode);
@@ -349,7 +354,7 @@ export function PdfViewer({
     present: { pages: [], annotations: [], watermark: null },
     future: [],
   });
-  const [renderWindowIds, setRenderWindowIds] = useState<Set<string>>(() => new Set());
+  const [scrollTop, setScrollTop] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
     width: MAX_FIT_WIDTH,
@@ -421,8 +426,8 @@ export function PdfViewer({
     !areEditorSnapshotsEqual(editorHistory.present, lastSavedSnapshot);
 
   useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+    dirtyChangeCallbackRef.current?.(isDirty);
+  }, [isDirty]);
 
   // Warn before browser tab refresh/close when unsaved edits exist.
   useEffect(() => {
@@ -463,7 +468,7 @@ export function PdfViewer({
 
         const metrics =
           openedSession.doc.numPages > 0
-            ? await getPdfDocumentPageMetrics(openedSession.doc).catch(() => ({
+            ? await getPdfDocumentPageMetrics(openedSession.doc, 1).catch(() => ({
                 pageDimensions: {} as Record<number, PdfPageDimensions>,
                 defaultPageSize: FALLBACK_PAGE_SIZE,
                 referencePageSize: FALLBACK_PAGE_SIZE,
@@ -492,7 +497,8 @@ export function PdfViewer({
           future: [],
         });
         setLastSavedSnapshot(initialSnapshot);
-        setRenderWindowIds(new Set(initialPages.slice(0, 3).map((p) => p.id)));
+        setScrollTop(0);
+        setCurrentPage(1);
         setLoadState({
           status: 'ready',
           pdfDoc: openedSession.doc,
@@ -527,10 +533,13 @@ export function PdfViewer({
     if (!container) return;
 
     const updateSize = () => {
-      setViewportSize({
-        width: container.clientWidth,
-        height: container.clientHeight,
-      });
+      const nextWidth = container.clientWidth;
+      const nextHeight = container.clientHeight;
+      setViewportSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight },
+      );
     };
 
     updateSize();
@@ -539,120 +548,17 @@ export function PdfViewer({
 
     return () => {
       resizeObserver.disconnect();
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
     };
   }, [loadState.status, isSidebarOpen, isAnnotationPanelOpen, isOrganizeMode]);
 
-  // Setup IntersectionObservers for lazy render window + active page tracking in reading mode.
-  useEffect(() => {
-    if (loadState.status !== 'ready' || isOrganizeMode) return;
-    const root = scrollContainerRef.current;
-    if (!root) return;
-
-    const ratios = visibilityRatioRef.current;
-    ratios.clear();
-
-    const renderObserver = new IntersectionObserver(
-      (entries) => {
-        setRenderWindowIds((prev) => {
-          let changed = false;
-          const next = new Set(prev);
-
-          for (const entry of entries) {
-            const pageId = (entry.target as HTMLElement).dataset.pageId;
-            if (!pageId) continue;
-
-            if (entry.isIntersecting) {
-              if (!next.has(pageId)) {
-                next.add(pageId);
-                changed = true;
-              }
-            } else if (next.has(pageId)) {
-              next.delete(pageId);
-              changed = true;
-            }
-          }
-
-          return changed ? next : prev;
-        });
-      },
-      {
-        root,
-        rootMargin: `${RENDER_BUFFER_PX}px 0px ${RENDER_BUFFER_PX}px 0px`,
-        threshold: 0,
-      },
-    );
-
-    const activeObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const pageId = (entry.target as HTMLElement).dataset.pageId;
-          if (!pageId) continue;
-
-          if (entry.isIntersecting) {
-            ratios.set(pageId, entry.intersectionRatio);
-          } else {
-            ratios.delete(pageId);
-          }
-        }
-
-        let bestDisplayPage = -1;
-        let bestRatio = -1;
-        for (const [pageId, ratio] of ratios.entries()) {
-          const el = pageElementsRef.current.get(pageId);
-          const displayNum = el ? Number(el.dataset.displayPage) : NaN;
-          if (!Number.isFinite(displayNum)) continue;
-
-          if (
-            ratio > bestRatio ||
-            (ratio === bestRatio && (bestDisplayPage === -1 || displayNum < bestDisplayPage))
-          ) {
-            bestRatio = ratio;
-            bestDisplayPage = displayNum;
-          }
-        }
-
-        if (bestDisplayPage > 0) {
-          setCurrentPage(bestDisplayPage);
-        }
-      },
-      {
-        root,
-        threshold: [0.1, 0.25, 0.5, 0.75],
-      },
-    );
-
-    renderObserverRef.current = renderObserver;
-    activeObserverRef.current = activeObserver;
-
-    for (const el of pageElementsRef.current.values()) {
-      renderObserver.observe(el);
-      activeObserver.observe(el);
-    }
-
-    return () => {
-      renderObserver.disconnect();
-      activeObserver.disconnect();
-      renderObserverRef.current = null;
-      activeObserverRef.current = null;
-    };
-  }, [loadState.status, isOrganizeMode]);
-
-  const registerElement = useCallback((pageId: string, el: HTMLDivElement | null) => {
-    const existing = pageElementsRef.current.get(pageId);
-
-    if (existing && existing !== el) {
-      renderObserverRef.current?.unobserve(existing);
-      activeObserverRef.current?.unobserve(existing);
-      visibilityRatioRef.current.delete(pageId);
-      pageElementsRef.current.delete(pageId);
-    }
-
-    if (el) {
-      pageElementsRef.current.set(pageId, el);
-      renderObserverRef.current?.observe(el);
-      activeObserverRef.current?.observe(el);
-    }
-  }, []);
+  const registerElement = useCallback(() => {}, []);
+  const handleCloseSidebar = useCallback(() => setIsSidebarOpen(false), []);
+  const handleCloseAnnotationPanel = useCallback(() => setIsAnnotationPanelOpen(false), []);
+  const handleRequestSignatureModal = useCallback(() => setIsSignatureModalOpen(true), []);
 
   const handleDimensionsResolved = useCallback(
     (sourcePageNumber: number, dimensions: PdfPageDimensions) => {
@@ -1341,35 +1247,78 @@ export function PdfViewer({
     return clampZoom(targetWidth / Math.max(1, referencePageDims.width));
   }, [customScale, referencePageDims, viewportSize, zoomMode]);
 
+  const defaultPageDims =
+    loadState.status === 'ready' ? loadState.defaultPageSize : FALLBACK_PAGE_SIZE;
+
+  const pageLayout = useMemo(() => {
+    const count = organizedPages.length;
+    const tops: number[] = new Array(count);
+    const heights: number[] = new Array(count);
+    let maxWidth = 0;
+    let y = VIEWER_TOP_PADDING_PX;
+
+    for (let i = 0; i < count; i += 1) {
+      const spec = organizedPages[i];
+      const raw = pageDimensions[spec.sourcePageNumber] ?? defaultPageDims;
+      const isQuarter = spec.rotationDelta === 90 || spec.rotationDelta === 270;
+      const effW = isQuarter ? raw.height : raw.width;
+      const effH = isQuarter ? raw.width : raw.height;
+      const w = Math.max(1, Math.round(effW * scale));
+      const h = Math.max(1, Math.round(effH * scale));
+      if (w > maxWidth) maxWidth = w;
+      tops[i] = y;
+      heights[i] = h;
+      y += h + PAGE_GAP_PX;
+    }
+
+    const totalHeight =
+      count > 0 ? y - PAGE_GAP_PX + VIEWER_BOTTOM_PADDING_PX : VIEWER_TOP_PADDING_PX + VIEWER_BOTTOM_PADDING_PX;
+    return { tops, heights, maxWidth, totalHeight };
+  }, [defaultPageDims, organizedPages, pageDimensions, scale]);
+
+  const visiblePageRange = useMemo(() => {
+    const count = organizedPages.length;
+    if (count === 0) return { start: 0, end: -1 };
+    const { tops, heights } = pageLayout;
+    const minVisible = Math.max(0, scrollTop - RENDER_BUFFER_PX);
+    const maxVisible = scrollTop + viewportSize.height + RENDER_BUFFER_PX;
+
+    let lo = 0;
+    let hi = count - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (tops[mid] + heights[mid] < minVisible) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    const start = lo;
+    let end = lo;
+    while (end < count - 1 && tops[end] <= maxVisible) {
+      end += 1;
+    }
+    return { start, end };
+  }, [organizedPages.length, pageLayout, scrollTop, viewportSize.height]);
+
   const scrollToPage = useCallback(
     (targetDisplayPage: number, offsetWithinPagePx?: number) => {
       if (organizedPages.length <= 0) return;
       const clamped = Math.min(organizedPages.length, Math.max(1, targetDisplayPage));
       setCurrentPage(clamped);
 
-      // Eagerly add destination page + immediate neighbors to render window for crisp jump.
-      const targetSpec = organizedPages[clamped - 1];
-      if (!targetSpec) return;
-
-      setRenderWindowIds((prev) => {
-        const next = new Set(prev);
-        next.add(targetSpec.id);
-        if (clamped > 1) next.add(organizedPages[clamped - 2].id);
-        if (clamped < organizedPages.length) next.add(organizedPages[clamped].id);
-        return next;
-      });
-
-      const el = pageElementsRef.current.get(targetSpec.id);
       const container = scrollContainerRef.current;
-      if (el && container) {
+      const pageTop = pageLayout.tops[clamped - 1];
+      if (container && pageTop !== undefined) {
         const targetTop =
           offsetWithinPagePx !== undefined
-            ? Math.max(0, el.offsetTop + offsetWithinPagePx - container.clientHeight * 0.35)
-            : Math.max(0, el.offsetTop - 24);
+            ? Math.max(0, pageTop + offsetWithinPagePx - container.clientHeight * 0.35)
+            : Math.max(0, pageTop - 24);
         container.scrollTo({ top: targetTop, behavior: 'auto' });
+        setScrollTop(targetTop);
       }
     },
-    [organizedPages],
+    [organizedPages.length, pageLayout.tops],
   );
 
   const handleOpenPageFromGrid = useCallback(
@@ -2161,7 +2110,7 @@ export function PdfViewer({
               defaultPageSize={loadState.defaultPageSize}
               pageDimensions={pageDimensions}
               isOpen={isSidebarOpen}
-              onCloseMobile={() => setIsSidebarOpen(false)}
+              onCloseMobile={handleCloseSidebar}
               onSelectPage={scrollToPage}
               onRotatePage={handleRotatePage}
               onDeletePage={handleDeletePage}
@@ -2227,7 +2176,34 @@ export function PdfViewer({
 
           <main
             ref={scrollContainerRef}
-            onScroll={revealFloatingBars}
+            onScroll={() => {
+              revealFloatingBars();
+              if (scrollRafRef.current !== null) return;
+              scrollRafRef.current = requestAnimationFrame(() => {
+                scrollRafRef.current = null;
+                const container = scrollContainerRef.current;
+                if (!container) return;
+                const nextTop = container.scrollTop;
+                setScrollTop((prev) => (Math.abs(prev - nextTop) < 4 ? prev : nextTop));
+
+                const viewMid = nextTop + container.clientHeight * 0.4;
+                const { tops, heights } = pageLayout;
+                if (tops.length > 0) {
+                  let lo = 0;
+                  let hi = tops.length - 1;
+                  while (lo < hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (tops[mid] + heights[mid] < viewMid) {
+                      lo = mid + 1;
+                    } else {
+                      hi = mid;
+                    }
+                  }
+                  const nextPage = lo + 1;
+                  setCurrentPage((prev) => (prev === nextPage ? prev : nextPage));
+                }
+              });
+            }}
             aria-label="Tampilan halaman PDF"
             className="relative flex-1 overflow-auto bg-base"
           >
@@ -2294,43 +2270,66 @@ export function PdfViewer({
 
             {loadState.status === 'ready' && organizedPages.length > 0 && !isOrganizeMode && (
               <div
-                className={`flex min-w-max flex-col items-center gap-6 pt-16 pb-24 ${
-                  isSidebarOpen ? 'pl-6' : 'pl-10'
-                } ${isAnnotationPanelOpen ? 'pr-6' : 'pr-10'}`}
+                style={{
+                  height: `${pageLayout.totalHeight}px`,
+                  minWidth: `${pageLayout.maxWidth + 80}px`,
+                  position: 'relative',
+                }}
+                className={`mx-auto ${isSidebarOpen ? 'pl-6' : 'pl-10'} ${
+                  isAnnotationPanelOpen ? 'pr-6' : 'pr-10'
+                }`}
               >
-                {organizedPages.map((spec, index) => (
-                  <PdfPageCanvas
-                    key={spec.id}
-                    pdfDoc={loadState.pdfDoc}
-                    pageId={spec.id}
-                    displayPageNumber={index + 1}
-                    sourcePageNumber={spec.sourcePageNumber}
-                    rotationDelta={spec.rotationDelta}
-                    scale={scale}
-                    dimensions={pageDimensions[spec.sourcePageNumber] ?? loadState.defaultPageSize}
-                    isInRenderWindow={renderWindowIds.has(spec.id)}
-                    activeTool={activeFeature === 'edit' ? activeTool : 'select'}
-                    toolSettings={toolSettings}
-                    stagedImage={stagedImage}
-                    stagedSignature={stagedSignature}
-                    pageAnnotations={annotationsByPageId.get(spec.id) ?? []}
-                    selectedAnnotationId={selectedAnnotationId}
-                    pageWatermark={
-                      watermarkTargetPageSet?.has(index + 1) ? watermark : null
-                    }
-                    pageMatches={matchesBySourcePage.get(spec.sourcePageNumber)}
-                    activeMatchId={activeMatchId}
-                    readingMode={readingMode}
-                    onDimensionsResolved={handleDimensionsResolved}
-                    registerElement={registerElement}
-                    onOpenContextMenu={handleOpenPageContextMenu}
-                    onSelectAnnotation={setSelectedAnnotationId}
-                    onAddAnnotation={handleAddAnnotation}
-                    onMoveAnnotation={handleMoveAnnotation}
-                    onResizeAnnotation={handleResizeAnnotation}
-                    onRequestSignatureModal={() => setIsSignatureModalOpen(true)}
-                  />
-                ))}
+                {Array.from(
+                  { length: Math.max(0, visiblePageRange.end - visiblePageRange.start + 1) },
+                  (_, offset) => {
+                    const index = visiblePageRange.start + offset;
+                    const spec = organizedPages[index];
+                    return (
+                      <div
+                        key={spec.id}
+                        style={{
+                          position: 'absolute',
+                          top: `${pageLayout.tops[index]}px`,
+                          left: 0,
+                          right: 0,
+                        }}
+                      >
+                        <PdfPageCanvas
+                          pdfDoc={loadState.pdfDoc}
+                          pageId={spec.id}
+                          displayPageNumber={index + 1}
+                          sourcePageNumber={spec.sourcePageNumber}
+                          rotationDelta={spec.rotationDelta}
+                          scale={scale}
+                          dimensions={
+                            pageDimensions[spec.sourcePageNumber] ?? loadState.defaultPageSize
+                          }
+                          isInRenderWindow={true}
+                          activeTool={activeFeature === 'edit' ? activeTool : 'select'}
+                          toolSettings={toolSettings}
+                          stagedImage={stagedImage}
+                          stagedSignature={stagedSignature}
+                          pageAnnotations={annotationsByPageId.get(spec.id) ?? EMPTY_ANNOTATIONS}
+                          selectedAnnotationId={selectedAnnotationId}
+                          pageWatermark={
+                            watermarkTargetPageSet?.has(index + 1) ? watermark : null
+                          }
+                          pageMatches={matchesBySourcePage.get(spec.sourcePageNumber)}
+                          activeMatchId={activeMatchId}
+                          readingMode={readingMode}
+                          onDimensionsResolved={handleDimensionsResolved}
+                          registerElement={registerElement}
+                          onOpenContextMenu={handleOpenPageContextMenu}
+                          onSelectAnnotation={setSelectedAnnotationId}
+                          onAddAnnotation={handleAddAnnotation}
+                          onMoveAnnotation={handleMoveAnnotation}
+                          onResizeAnnotation={handleResizeAnnotation}
+                          onRequestSignatureModal={handleRequestSignatureModal}
+                        />
+                      </div>
+                    );
+                  },
+                )}
               </div>
             )}
           </main>
@@ -2414,7 +2413,7 @@ export function PdfViewer({
             currentPageAnnotations={currentPageAnnotations}
             selectedAnnotation={selectedAnnotation}
             watermark={watermark}
-            onClose={() => setIsAnnotationPanelOpen(false)}
+            onClose={handleCloseAnnotationPanel}
             onSelectTool={handleSelectTool}
             onUpdateToolSettings={handleUpdateToolSettings}
             onPickImage={() => void handlePickImage()}
