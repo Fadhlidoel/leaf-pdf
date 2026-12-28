@@ -10,6 +10,8 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-MIT-blue.svg" alt="Lisensi MIT" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg" alt="Platform Windows x64" />
   </p>
+  <br />
+  <img src="docs/screenshots/viewer.png" alt="Tampilan PDF Viewer Leaf PDF" width="100%" />
 </div>
 
 ---
@@ -75,7 +77,39 @@ Get-FileHash ".\Leaf PDF_0.1.0_x64-setup.exe" -Algorithm SHA256
 
 ## Tampilan Antarmuka
 
-> *Screenshot antarmuka akan ditambahkan pada rilis resmi di `docs/screenshots/`.*
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/home.png" alt="Beranda Leaf PDF" width="100%" />
+      <br />
+      <strong>Beranda & Alat Cepat</strong> — Akses cepat ke semua fitur dan riwayat file lokal
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/viewer.png" alt="PDF Viewer Leaf PDF" width="100%" />
+      <br />
+      <strong>PDF Viewer</strong> — Panel thumbnail, properti dokumen, pencarian teks, dan mode baca
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/merge-split.png" alt="Gabung dan Pisah PDF" width="100%" />
+      <br />
+      <strong>Gabung & Pisah</strong> — Pengaturan halaman visual dengan pratinjau langsung
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/ocr.png" alt="OCR Dokumen Offline" width="100%" />
+      <br />
+      <strong>OCR Offline</strong> — Pengenalan teks multi-bahasa (Indonesia + Inggris) tanpa internet
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/screenshots/compress.png" alt="Kompres PDF" width="70%" />
+      <br />
+      <strong>Kompres PDF</strong> — Pilihan tingkat kompresi lokal (Ringan, Seimbang, Kuat) dengan dukungan Ghostscript
+    </td>
+  </tr>
+</table>
 
 ---
 
