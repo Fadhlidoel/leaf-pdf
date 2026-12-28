@@ -1,0 +1,103 @@
+name: Release Desktop Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-windows:
+    name: Build & Publish Windows x64 Installer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run quality checks
+        run: |
+          pnpm lint
+          pnpm test
+
+      - name: Build Tauri installers & create draft release
+        id: tauri-release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Leaf PDF v__VERSION__'
+          releaseBody: |
+            ## Leaf PDF v__VERSION__ (Windows x64)
+
+            Aplikasi desktop PDF **offline-first** untuk membaca, mengatur halaman, mengompres, memindai, OCR offline (`eng` & `ind`), serta mengamankan dokumen PDF langsung di perangkat Anda.
+
+            ### Pilihan Unduhan
+            - **`Leaf PDF_..._x64-setup.exe`** — Installer standar Windows (NSIS, direkomendasikan).
+            - **`Leaf PDF_..._x64_en-US.msi`** — Installer paket MSI.
+            - **`SHA256SUMS.txt`** — Checksum SHA-256 untuk memverifikasi keaslian file installer.
+
+            ### Catatan Windows Defender SmartScreen
+            Installer ini belum ditandatangani dengan sertifikat *code signing* komersial. Saat pertama kali dijalankan, Windows mungkin menampilkan peringatan **"Windows protected your PC"**:
+            1. Klik **More info** (Informasi selengkapnya).
+            2. Klik **Run anyway** (Tetap jalankan).
+
+            Anda dapat memverifikasi integritas file dengan PowerShell:
+            ```powershell
+            Get-FileHash ".\Leaf PDF_0.1.0_x64-setup.exe" -Algorithm SHA256
+            ```
+          releaseDraft: true
+          prerelease: false
+
+      - name: Generate and upload SHA256SUMS.txt
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tauri-release.outputs.releaseTag }}
+        run: |
+          $files = @()
+          $files += Get-ChildItem -Path "src-tauri\target\release\bundle\nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          $files += Get-ChildItem -Path "src-tauri\target\release\bundle\msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+
+          if ($files.Count -eq 0) {
+            Write-Error "Tidak ada file installer yang ditemukan untuk dibuatkan SHA256SUMS.txt."
+            exit 1
+          }
+
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+
+          $checksumPath = Join-Path $PWD "SHA256SUMS.txt"
+          Set-Content -Path $checksumPath -Value $lines -Encoding ascii
+
+          if ($env:RELEASE_TAG) {
+            gh release upload $env:RELEASE_TAG $checksumPath --clobber
+          } else {
+            Write-Host "RELEASE_TAG kosong (workflow_dispatch), melewati upload SHA256SUMS.txt."
+            Get-Content $checksumPath
+          }
